@@ -1,1 +1,2 @@
 duckdb==2.0.0
+fastembed==0.9.0

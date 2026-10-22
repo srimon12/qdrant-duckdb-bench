@@ -8,8 +8,8 @@ One Qdrant shard. HNSW `m` is 0 because this arm does not search the dummy vecto
 
 Wall time for the whole query set, in process for DuckDB and over localhost HTTP for Qdrant. Do not read this as a latency bake-off.
 
-- DuckDB FTS: 0.0328 s
-- Qdrant text: 0.0036 s
+- DuckDB FTS: 0.0336 s
+- Qdrant text: 0.0205 s
 
 ## Ranks
 

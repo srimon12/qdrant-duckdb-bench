@@ -1,5 +1,7 @@
 # Blog brief
 
+Status 2026-10-23: the FiQA table exists and the draft is `blog/draft.md`. The tenant chart is still missing. Do not publish a tenant claim until v1.3 runs.
+
 Do not draft the post from the fixture alone. Publish after the FiQA chapter in `docs/roadmap.md` has a table. Until then this file is the reference: title, claims, and the order of the piece.
 
 ## Working title

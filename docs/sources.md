@@ -40,6 +40,18 @@ Handbook: https://qdrant.github.io/qdrant-stars-handbook/
 
 A Large submission needs reproducible code, not a feature tour, and it has to be shared. v1 is the reproducible core. It becomes that submission when a labeled corpus and the fusion chapter exist, and when the post is actually published. See `docs/roadmap.md`.
 
+## FiQA run
+
+- BEIR FiQA-2018 dataset, downloaded from `https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/fiqa.zip`, SHA256 `32c7df99ed21252fdfb2cf3f5673502a8d245ee0c44c4a133570d92ce2b3ad02`. 57,638 documents, 6,648 queries, 1,706 test qrels.
+- Qdrant full-text BM25, per-query `k` and `b`, `ascii_folding`, and the sparse migration note. https://qdrant.tech/documentation/search/text-search/full-text-search/
+- Qdrant hybrid queries, RRF, weighted RRF, and DBSF. https://qdrant.tech/documentation/search/hybrid-queries/
+- Qdrant hybrid tuning order, held-out validation, and the RRF `k` values used here. https://qdrant.tech/documentation/search-tuning/how-to-tune-hybrid-search/
+- Sparse BM25 options, including `avg_len`, `stemmer`, `stopwords`, and `ascii_folding`. https://qdrant.tech/documentation/search/text-search/sparse-vector-search/
+- FastEmbed text embeddings and the default `BAAI/bge-small-en-v1.5`. The run uses `sentence-transformers/all-MiniLM-L6-v2` for CPU speed. https://qdrant.tech/documentation/fastembed/fastembed-quickstart/
+- DuckDB FTS `match_bm25` defaults and the index knobs. https://duckdb.org/docs/2.0/core_extensions/full_text_search.html
+
+The `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its indexed terms. The aligned 50-document sample is an exact match on FiQA; that is evidence, not a proof for other languages or scripts.
+
 ## Market context, not implemented
 
 - `@mastra/duckdb` 1.15.0, published 2026-10-21, is an in-process HNSW store. https://www.npmjs.com/package/@mastra/duckdb

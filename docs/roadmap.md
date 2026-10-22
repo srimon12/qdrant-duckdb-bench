@@ -6,33 +6,29 @@ v1 is the fixture. Each later version keeps `make test` and `make bench` green a
 
 DuckDB FTS and Qdrant 1.20 text BM25. nDCG cross-check. Report in `results/v1-report.md`.
 
-## v1.1. FiQA, same two arms.
+## v1.1. FiQA, same two arms. Done 2026-10-23.
 
-Download BEIR FiQA-2018 (`corpus.jsonl`, `queries.jsonl`, `qrels/test.tsv`) and write the three jsonl files from `docs/plan.md`. Concatenate title and text. Use the test qrels.
+BEIR FiQA-2018 is converted by `data/download.py`. 57,638 documents, 6,648 queries, 1,706 qrels rows, 648 judged queries. The stable split is 172 dev and 476 test.
 
-Run the fixture first, then FiQA. Record machine, point count, index seconds, and nDCG@10. This is the first number the blog can quote.
+The aligned arms are identical. DuckDB FTS and Qdrant text BM25 both score 0.2406 nDCG@10 on test. On 4,759 shared hits the Qdrant/DuckDB score ratio is `ln(10)` with a standard deviation of 0.0005. The 50-document token diff agrees exactly on the aligned profile.
 
-While you are there, diff tokens on 50 documents: DuckDB's indexed terms versus a Qdrant `word` tokenization you reproduce in Python (lowercase, split on non-letters). Publish the mismatch rate. If it is not ~0, the FiQA gap is partly a tokenizer gap and the post has to say so.
+The default profiles are a different ranker. DuckDB defaults score 0.2477, Qdrant sparse defaults 0.2513, and the aligned sparse arm 0.2407. The sparse arm with the measured `avg_len` scores 0.2528. The differences are small on FiQA but measurable.
 
-Exit: `results/fiqa-report.md` plus Parquet. Fixture report still generated.
+Exit met: `results/fiqa-report.md`, `results/fiqa/{rankings,metrics,arms,builds}.parquet`.
 
-## v1.2. Dense plus fusion. The Stars chapter.
+## v1.2. Dense plus fusion. Done 2026-10-23.
 
-Add a dense arm with a local FastEmbed model, named in the profile, no paid API. Collection gains a real vector. Stop using the dummy `[1,0,0,0]` for that arm. Build HNSW only after the payload index exists.
+The dense arm is local MiniLM, 384 dimensions, HNSW `m=16`, `ef_construct=100`, search `hnsw_ef=128`. Fusion prefetches 200 candidates per leg, then RRF or DBSF.
 
-Prefetch dense and the 1.20 `text` query. Fuse in this order, from the combining-searches skill:
+The dev sweep picked RRF `k=5` with weights 2 : 1. On test the selected fusion scores 0.3777 against dense at 0.3665. The paired gain is `+0.0112`, 95% CI `[-0.0062, +0.0284]`. The interval crosses zero. DBSF scores 0.3794 on test but 0.3606 on dev, so the dev-selected config is the honest one to quote.
 
-1. Each leg alone, on the FiQA labels.
-2. RRF at Qdrant's default `k=2`.
-3. DBSF, before you touch RRF.
-4. Sweep `k`.
-5. Weights last, and only at the `k` you just picked.
+Exit met: the blog table is in `results/fiqa-report.md`; the draft is `blog/draft.md`.
 
-Store every run's config in the Parquet. A row without `k`, model name, and `ef` is not citable.
+The old sparse arm was measured with three settings: server-default `avg_len=256`, measured `avg_len`, and aligned tokenization. Measured `avg_len` is the best keyword arm on FiQA at 0.2528. The 1.20 text index is simpler to operate, not a quality upgrade on this dataset.
 
-Add the old sparse `qdrant/bm25` arm in the same version if the index time is cheap. Leave `avg_len` at the server default for one run, then set it from the DuckDB average document length for a second run. The delta is the reason 1.20 exists.
+## v1.3. Tenants. Next.
 
-Exit: the blog table. Then write the post from `docs/blog-brief.md`.
+The tenant experiment is still the High-priority open topic. The current run has one tenant and does not measure `params.idf.corpus`. Build the skewed tenant mix on top of FiQA or a second labeled set, then compare nDCG for a small tenant with and without `idf.corpus`. The blog should not claim a tenant result until that run exists.
 
 ## v1.3. Tenants.
 

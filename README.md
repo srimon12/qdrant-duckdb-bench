@@ -1,8 +1,13 @@
 # Hybrid on the Lake
 
-DuckDB 2.0 holds the corpus and the grades. Qdrant 1.20 ranks text with BM25 on a full-text index. v1 runs both on a six-document fixture, checks nDCG in SQL and in Python, and writes a report.
+DuckDB 2.0 holds the corpus, the qrels, and the metrics. Qdrant 1.20 ranks the same text with BM25 on a full-text index, with the older sparse BM25 path, with dense embeddings, and with RRF or DBSF fusion.
 
-This is the pipeline proof. It is not a leaderboard. The blog outline is in `docs/blog-brief.md`. Do not quote the fixture nDCG as a reason to pick an engine.
+Two runs share one bench:
+
+- `make bench` is the six-document fixture. It proves the pipeline and the SQL scorer. Its nDCG is not a leaderboard.
+- `make fiqa` is BEIR FiQA-2018. It builds the citable table on a dev/test split, selects fusion on dev, and reports on test.
+
+The fixture stays green when the FiQA code changes. The FiQA run is the one the blog quotes.
 
 ## Run
 
@@ -12,28 +17,39 @@ python3 -m venv .venv
 docker compose up -d
 make test
 make bench
+make fiqa
+make scaling
 ```
 
-`make bench` expects Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333.
+`make bench` and `make fiqa` expect Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333.
 
-Read `results/v1-report.md` after the bench. Rows live in `results/rankings.parquet` and `results/ndcg.parquet`.
+`make fiqa` downloads FiQA-2018 on the first run, converts it to the three jsonl files, and embeds the corpus with a local FastEmbed model. The embeddings are cached under `data/fiqa/`; the first run pays the model download and the CPU embedding time.
+
+Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQA. Rows live in Parquet next to each report. The row-count probe is `results/fiqa/scaling.md`. The blog draft is `blog/draft.md`.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `docs/prd.md` | What v1 is, and what it refuses to be |
-| `docs/plan.md` | How the code is cut, and how to add an arm |
-| `docs/handover.md` | What ran on 2026-10-22, and where to start tomorrow |
-| `docs/roadmap.md` | The path from this fixture to a Stars-sized study |
-| `docs/blog-brief.md` | What the post can claim, and the outline |
-| `docs/research.md` | The research note this repo was cut from |
-| `docs/sources.md` | The docs and skills the code follows |
-| `docs/decisions.md` | Choices already made |
-| `sql/` | The FTS build and the nDCG query the bench executes |
-| `data/fixture/` | Corpus, queries, editorial grades |
-| `src/hybrid_lake/` | Bench |
+| `data/download.py` | BEIR download, checksum, and conversion to the bench jsonl shape |
+| `src/hybrid_lake/corpus.py` | Corpus loading and the deterministic dev/test split |
+| `src/hybrid_lake/dense.py` | Local FastEmbed embeddings with a content-addressed cache |
+| `src/hybrid_lake/duck_arm.py` | DuckDB FTS arm and the metric SQL |
+| `src/hybrid_lake/qdrant_arm.py` | Qdrant 1.20 REST collection, ingest, and query shapes |
+| `src/hybrid_lake/fiqa.py` | FiQA bench: arms, fusion tuning, Parquet, report |
+| `src/hybrid_lake/token_diff.py` | DuckDB versus Qdrant tokenizer diff |
+| `src/hybrid_lake/report.py` | Deterministic Markdown from `results/fiqa/run.json` |
+| `src/hybrid_lake/scaling.py` | DuckDB versus Qdrant text latency at 10k, 25k, and 57k documents |
+| `sql/create_fts.sql` | DuckDB FTS, aligned: no stemmer, no stopwords |
+| `sql/create_fts_default.sql` | DuckDB FTS defaults: Porter, English stopwords |
+| `sql/metrics.sql` | nDCG, recall, and MRR per arm, split, and query |
+| `docs/` | PRD, plan, roadmap, blog brief, research, decisions, handover |
+| `data/fixture/` | Six-document fixture, queries, editorial grades |
 
 ## Versions pinned by the run
 
-DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.0` (commit `222b2e44ab1c3f17e8246396ead6558e45041df7`).
+DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.0` (commit `222b2e44ab1c3f17e8246396ead6558e45041df7`), FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2`.
+
+## What not to claim
+
+The fixture nDCG is not evidence. The FiQA latency is one laptop, one shard, one run, localhost HTTP. The Qdrant `word` tokenizer is approximated in Python for the token diff. The tenant experiment and the pgvector chapter are not in this repo yet.

@@ -12,7 +12,7 @@ fixture jsonl
     -> text index, scoring bm25
     -> qdrant_text rankings
 rankings + qrels
-    -> sql/ndcg.sql
+    -> sql/metrics.sql
     -> compare to Python nDCG
     -> parquet + v1-report.md
 ```
@@ -24,7 +24,7 @@ DuckDB is the judge. Qdrant is one ranker. Adding an arm means returning rows of
 | Module | Job |
 | --- | --- |
 | `profile.py` | The only place `k`, `b`, cutoff, tokenizer, and shard count live |
-| `duck_arm.py` | Load jsonl, build FTS, search, run `ndcg.sql` |
+| `duck_arm.py` | Load jsonl, build FTS, search, run `metrics.sql` |
 | `qdrant_arm.py` | REST against 1.20. No `qdrant-client` dependency |
 | `scoring.py` | nDCG, overlap, tie break |
 | `bench.py` | Wire the two arms, refuse a version mismatch, write results |
@@ -90,6 +90,39 @@ Discount is `grade / log2(rank + 1)`. Ideal ranking uses positive grades only, t
 4. Extend the report table.
 5. Add one behavior test that fails if the arm regresses. The FTS test checks that `alpha beta` ranks `d2` before `d1` and drops `d4`.
 
+## FiQA bench
+
+`hybrid_lake.fiqa` is the v1.1 and v1.2 run. It keeps the fixture path untouched and uses the same ranking-row contract.
+
+```text
+BEIR FiQA-2018
+    -> data/download.py -> data/fiqa/{docs,queries,qrels}.jsonl
+    -> split_queries: 30% dev, 70% test, stable by sha256(query_id)
+    -> DuckDB aligned FTS + DuckDB default FTS
+    -> FastEmbed MiniLM -> one dense vector per document and query
+    -> Qdrant text, sparse default, sparse measured-avg_len, sparse aligned, dense, hybrid
+    -> rankings.parquet + metrics.parquet
+    -> dev-only fusion sweep
+    -> selected fusion on test
+    -> arms.parquet + builds.parquet + fiqa-report.md
+```
+
+`fiqa.py` owns the orchestration. `qdrant_arm.py` owns the REST shapes. `corpus.py` owns the split. `dense.py` owns the cache. `token_diff.py` owns the tokenizer audit. `report.py` renders Markdown from `results/fiqa/run.json`, so the prose is generated from the same numbers as the Parquet.
+
+The arm registry is data, not an if/else chain. A single arm names its kind, collection, and sparse options. A fusion arm names its prefetch mode and fusion query. The selected arm is the only fusion configuration promoted from dev to test.
+
+## Fusion order
+
+The order is the Qdrant tuning guide, not a preference:
+
+1. Each leg alone on dev.
+2. Default RRF at `k=2` and DBSF.
+3. RRF `k` sweep over 1, 2, 5, 20, 61.
+4. Weight sweep at the winning `k`.
+5. The selected configuration on test, with a paired bootstrap interval.
+
+`k` and weights are selected on dev only. A weight pair is only valid for the `k` it was measured with.
+
 ## What the next corpus must look like
 
-Same three jsonl files as `data/fixture/`: `docs.jsonl` (`doc_id`, `text`), `queries.jsonl` (`query_id`, `text`), `qrels.jsonl` (`query_id`, `doc_id`, `grade`). `bench.py` currently accepts only `--corpus fixture`. Point it at a directory once FiQA is in that shape. Keep the fixture run as the smoke test.
+Same three jsonl files as `data/fixture/`: `docs.jsonl` (`doc_id`, `text`), `queries.jsonl` (`query_id`, `text`), `qrels.jsonl` (`query_id`, `doc_id`, `grade`). `data/download.py` already knows FiQA and SciFact. `fiqa.py` currently writes under `results/fiqa/` and uses the FiQA collection names; a second corpus needs its own output directory and collection prefix before its numbers can sit beside FiQA. Keep the fixture run as the smoke test.

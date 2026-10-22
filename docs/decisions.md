@@ -35,3 +35,31 @@ Compose publishes 6335 so a Qdrant the user already runs on 6333 stays up.
 ## No blog in this version
 
 The post needs a labeled set and a fusion chapter before it is worth publishing. Writing it against the fixture would overclaim. The outline is `docs/blog-brief.md`.
+
+## FiQA split is hashed, not drawn
+
+The dev/test split is `sha256(query_id) % 10000 < 3000`. It gives 172 dev and 476 test queries on FiQA. A reviewer can recompute it without the Python process, and a rerun cannot move a query between splits.
+
+## MiniLM, not a larger model
+
+The dense arm uses `sentence-transformers/all-MiniLM-L6-v2` (384d) because it runs on CPU at about 22 ms per document on this machine and matches the model in Qdrant's published fusion study. `BAAI/bge-small-en-v1.5` was measured at about 93 ms per document, which would make the full FiQA embed a 90-minute step. The model name is in every dense row. A stronger model is a new row, not a silent replacement.
+
+## One collection per cost shape
+
+The text-only, sparse-only, dense-only, and hybrid collections are separate. Each arm queries the smallest collection that can answer it, so the bytes-per-point column measures that shape. The hybrid collection is only for fusion. Sharing one collection across every arm would hide the cost of the second index.
+
+The sparse cost is split three ways. `avg_len=256`, measured `avg_len`, and aligned tokenization each get a collection, so the delta is the setting, not the storage shape.
+
+## Fusion selection is best-on-dev, not family-first
+
+The Qdrant guide says compare default RRF against DBSF before tuning. The first FiQA run followed that too literally. DBSF beat default RRF k=2 on dev by 0.0003, so the code selected DBSF and skipped the tuned RRF at 0.3832. The selection now takes the best dev nDCG across DBSF and every RRF `k`/weight candidate. On the current run that is RRF k=5 with weights 2 : 1.
+
+The test result is still reported for DBSF and for the selected RRF. DBSF scored 0.0017 higher on test. The dev-selected config is the citable one, and the report says the difference is inside the noise.
+
+## ASCII folding in the aligned Qdrant text index
+
+The v1 fixture profile did not set `ascii_folding`. FiQA has accented text, so the aligned Qdrant index sets it, matching DuckDB's `strip_accents=1`. The fixture has no accents, so its report is unchanged.
+
+## The score ratio is a diagnostic
+
+The Qdrant/DuckDB score ratio is not a ranker and not a calibration step. A constant `ln(10)` says the token streams and BM25 formulas agree up to log base. A varying ratio says the inputs differ. The FiQA aligned pair is constant. The default-sparse pair is not.

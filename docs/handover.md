@@ -1,67 +1,73 @@
 # Handover
 
-Date: 2026-10-22. Machine: this Mac, arm64, Docker via OrbStack. The folder is outside the duckdb-2-skills repo:
+Date: 2026-10-23. Machine: this Mac, arm64, Docker via OrbStack. The folder is outside the duckdb-2-skills repo:
 
 `/Users/user/Desktop/Srimon/hybrid-on-the-lake`
 
-## What v1 is
-
-A bench. DuckDB 2.0 FTS and Qdrant 1.20 text BM25, same fixture, same `k` and `b`, nDCG checked two ways, results on disk. The research note that chose this over a feature tour is `docs/research.md`. The contract is `docs/prd.md`.
-
-## What was run
-
-OrbStack was not running at the start of the session. `orbctl start` brought Docker up. The image `qdrant/qdrant:v1.20.0` was pulled. Compose now owns the container `hybrid-lake-qdrant` on port 6335. It was left running.
+## What ran
 
 ```bash
-cd /Users/user/Desktop/Srimon/hybrid-on-the-lake
-make test    # 6 tests, ok
-make bench   # wrote results/v1-report.md
+make test
+make bench
+make fiqa
+PYTHONPATH=src .venv/bin/python -m hybrid_lake.scaling --qdrant http://127.0.0.1:6335
 ```
 
-Python `duckdb` 2.0.0 is installed in `.venv` (the wheel is `cp312-abi3`, and it imported on Python 3.14.3). CLI is `v2.0.0 (Cyanoptera) d54cbbe3df`. Qdrant `GET /` returned `1.20.0`, commit `222b2e44ab1c3f17e8246396ead6558e45041df7`.
+`make test` ran 25 unit tests. `make bench` wrote the fixture report. `make fiqa` wrote the FiQA report and Parquet. The scaling probe wrote `results/fiqa/scaling.md` and updated the main report with the scale section.
 
-## What the fixture did
+Versions: DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant `qdrant/qdrant:v1.20.0` commit `222b2e44ab1c3f17e8246396ead6558e45041df7`, FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2` (384d).
 
-| Query | Both arms, after doc_id tie break | nDCG |
-| --- | --- | --- |
-| q_alpha_beta | d2 d1 d5 d3 d6 | 1.000 / 1.000 |
-| q_gamma | d6 d1 d5 | 1.000 / 1.000 |
-| q_delta | d4 d5 | 1.000 / 1.000 |
-| q_absent | no hits | n/a |
+## The FiQA result
 
-`d4` never appears for `alpha beta`. That is the FTS regression test.
+57,638 documents, 648 judged queries, 172 dev, 476 test.
 
-Qdrant score / DuckDB score on the 10 shared hits: min `2.302584841940731`, max `2.302585356504287`, mean `2.3025850668585757`. `ln(10)` is `2.302585092994046`. Treat that as a log-base difference, not as two unrelated rankers. It will not hold once the text gets punctuation or the IDF formula diverges.
+| Arm | nDCG@10 | p95 | Build | Bytes/point |
+| --- | --- | --- | --- | --- |
+| DuckDB FTS aligned | 0.2406 | 51.3 ms | 1.6 s | 1.8 KB |
+| DuckDB FTS defaults | 0.2477 | 18.3 ms | 3.1 s | 1.6 KB |
+| Qdrant text BM25 | 0.2406 | 4.5 ms | 4.2 s | 2.4 KB |
+| Qdrant sparse, `avg_len=256` | 0.2513 | 4.5 ms | 5.3 s | 2.5 KB |
+| Qdrant sparse, measured `avg_len` | 0.2528 | 4.7 ms | 5.5 s | 2.5 KB |
+| Qdrant sparse aligned | 0.2407 | 4.2 ms | 5.2 s | 5.4 KB |
+| Qdrant dense MiniLM | 0.3665 | 5.9 ms | 16.5 s | 8.9 KB |
+| Dense + text RRF `k=2` | 0.3713 | 7.4 ms | 23.0 s | 12.6 KB |
+| Dense + text DBSF | 0.3794 | 7.3 ms | 23.0 s | 12.6 KB |
+| Selected RRF `k=5`, 2:1 | 0.3777 | 8.2 ms | 23.0 s | 12.6 KB |
 
-`q_gamma` ties `d1` and `d5` on both engines (DuckDB `0.278263`, Qdrant `0.640724`). One raw Qdrant response ordered `d5` before `d1` and dropped that query's nDCG to `0.9725`, because the grades are 2 and 1. `assign_ranks` now sorts ties by `doc_id`. The tie is still listed in the report.
+The aligned DuckDB and Qdrant text arms are the same ranker. The score ratio on 4,759 shared hits is `ln(10)`, median 2.3026, standard deviation 0.0005. The 50-document token diff is an exact match for the aligned profile.
 
-Wall time on the last run, whole query set: DuckDB FTS `0.0328 s`, Qdrant text `0.0036 s`. Not a latency result.
+The selected fusion beats dense by `+0.0112` nDCG, 95% CI `[-0.0062, +0.0284]`, with 110 wins, 135 losses, and 231 ties. The interval crosses zero. DBSF scored 0.3794 on test, 0.0017 above the selected RRF, but it scored lower on dev. Quote the dev-selected config, not the test-best config.
 
-Hand nDCG, SQL and Python: `0.9304509197357168`.
+The scale probe: DuckDB p95 16.4 ms at 10k, 26.8 ms at 25k, 50.0 ms at 57,638. Qdrant p95 5.0, 4.9, 5.2 ms. DuckDB builds 0.3, 0.8, 1.6 s. Qdrant builds 1.0, 1.8, 4.2 s.
 
-## Where to start tomorrow
+## Where to start next
 
-1. Read `results/v1-report.md` so the numbers above are the file, not this page.
-2. v1.1 in `docs/roadmap.md`. BEIR FiQA into the same jsonl shape. Keep the fixture as `make bench`. Add `--corpus fiqa` only when the smoke test still passes.
-3. Before trusting a FiQA gap, diff tokens. The profile turns stemming off. It does not prove the token streams match. `sql/create_fts.sql` still has DuckDB's `ignore` regex.
-4. Do not search the dummy vector `[1, 0, 0, 0]`. When the dense arm arrives, give it its own named vector and turn HNSW back on after the text index exists.
-5. Fusion order is fixed by the skill: legs alone, RRF `k=2`, DBSF, then sweep `k`, then weights. It is written in `docs/roadmap.md` and `docs/sources.md` so it does not get reinvented.
-6. The blog brief says what is already safe to write and what is not. The post waits on FiQA.
+1. v1.3 tenants in `docs/roadmap.md`. The tenant experiment is the High-priority open topic. `params.idf.corpus` is not measured yet. Do not write the tenant paragraph from the docs alone.
+2. Publish the post. The draft is `blog/draft.md`. It quotes only the FiQA artifacts. If a number changes, rerun `make fiqa` and `python -m hybrid_lake.report results/fiqa/run.json`.
+3. Optional: a second labeled corpus. `data/download.py` knows SciFact. `fiqa.py` writes to `results/fiqa/` and uses the FiQA collection names, so a second corpus needs its own output directory and collection prefix before its numbers can sit beside FiQA.
+4. Optional: pgvector via DuckDB `CONNECT`, then TurboQuant under write load. Both are in `docs/roadmap.md`.
 
 ## Files you will touch first
 
-- `src/hybrid_lake/bench.py` to accept a second corpus directory.
-- `src/hybrid_lake/qdrant_arm.py` if a FiQA upsert needs batches. v1 sends every point in one request. Six points fit. Fifty thousand will not.
-- `src/hybrid_lake/profile.py` if a knob changes. Do not hardcode `k` at a call site.
+- `src/hybrid_lake/fiqa.py` to add an arm or a corpus.
+- `src/hybrid_lake/qdrant_arm.py` for a new Qdrant query shape.
+- `src/hybrid_lake/report.py` for a new table. Keep the report generated from `results/fiqa/run.json`.
+- `src/hybrid_lake/scaling.py` for a new row-count probe.
+- `sql/metrics.sql` if a metric changes. The Python cross-check in `fiqa.py` must move with it.
+- `src/hybrid_lake/profile.py` for a knob. Do not bury `k`, `b`, or the model name at a call site.
 
 ## Known sharp edges
 
-- `qdrant_arm.recreate` deletes `hybrid_lake_v1` on that server. It will not touch other collections. It will destroy that collection's points.
-- A Qdrant that is not 1.20.x fails the run. That is intentional.
-- `.venv` is local and gitignored. `results/*.duckdb` is gitignored. The Parquet and `v1-report.md` are not, so a checkout can show the last run without Docker. Regenerate them before you quote a fresh machine.
-- Compose uses a named volume `qdrant_storage`. `make down` keeps it. Removing the volume deletes the collection data, which the bench rebuilds anyway.
-- No git commit was made. The folder is not inside duckdb-2-skills, so that repo stays clean.
+- `make fiqa` recreates the `hybrid_lake_fiqa_text`, `hybrid_lake_fiqa_sparse_*`, `hybrid_lake_fiqa_dense`, and `hybrid_lake_fiqa_hybrid` collections. It deletes only those names. It does not touch `hybrid_lake_v1` or the Qdrant on 6333.
+- The scaling probe reuses the 57k `hybrid_lake_fiqa_text` collection and the 57k aligned DuckDB file. It creates `hybrid_lake_fiqa_scale_10000` and `hybrid_lake_fiqa_scale_25000`. Those are left for inspection.
+- The embedding cache is `data/fiqa/dense_docs.npy` and `dense_queries.npy`. The full doc embed took about 21 minutes on this machine. Do not delete the cache casually.
+- The first `make fiqa` on a fresh machine downloads the model and embeds the corpus. It is the long step, not the indexing.
+- The Qdrant version gate requires 1.20.x. The fixture and FiQA runs fail on another version by design.
+- `results/fiqa/*.duckdb` and `results/fiqa/scale/` are gitignored. The Parquet, JSON, Markdown, and `scaling.json` are committed.
+- The token diff approximates Qdrant's `word` tokenizer in Python. Qdrant does not expose its index terms. The aligned exact match is evidence, not a proof for every language.
+- The dense model is MiniLM, not a larger BGE. A stronger model will move the dense and fusion rows. Name the model in any new row.
+- The report's latency is localhost, one request at a time, one shard. It is not a service-level result.
 
 ## Product, not a pile of posts
 
-The value at the end is one results file that can grow arms: text BM25, sparse BM25, dense, RRF, DBSF, tenant statistics, pgvector, a catalog formula, TurboQuant under write load. v1 is the file format and the two arms that had to exist first, because 1.20's headline feature had no community measurement on the day it shipped. Everything else in the roadmap hangs off `rankings` and `qrels`.
+The value is one results file that can grow arms. `rankings.parquet` and `metrics.parquet` already carry the arm, split, query, document, rank, score, latency, nDCG, recall, and MRR. The next arm (tenant statistics, pgvector, a catalog formula, TurboQuant) adds rows to the same tables and a row to the report. Do not start a second demo repo.

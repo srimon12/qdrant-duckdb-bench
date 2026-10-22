@@ -1,7 +1,17 @@
 import math
 import unittest
 
-from hybrid_lake.scoring import assign_ranks, dcg, ndcg_at_k, overlap, tie_groups
+from hybrid_lake.scoring import (
+    assign_ranks,
+    dcg,
+    mrr_at_k,
+    ndcg_at_k,
+    overlap,
+    paired_bootstrap,
+    percentile,
+    recall_at_k,
+    tie_groups,
+)
 
 
 class ScoringTests(unittest.TestCase):
@@ -34,3 +44,25 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(overlap([], []), 1.0)
         self.assertEqual(overlap(["d1"], []), 0.0)
         self.assertEqual(overlap(["d1", "d2"], ["d2", "d3"]), 1 / 3)
+
+    def test_recall_and_mrr(self):
+        grades = {"d1": 3, "d2": 2, "d4": 1}
+        self.assertEqual(recall_at_k(["d1", "d3", "d2", "d4"], grades, 4), 1.0)
+        self.assertEqual(recall_at_k(["d1", "d3"], grades, 4), 1 / 3)
+        self.assertEqual(mrr_at_k(["d3", "d2"], grades, 10), 0.5)
+        self.assertEqual(mrr_at_k(["d3"], grades, 10), 0.0)
+        self.assertIsNone(recall_at_k(["d1"], {}, 10))
+        self.assertIsNone(mrr_at_k(["d1"], {}, 10))
+
+    def test_percentile(self):
+        self.assertEqual(percentile([1, 2, 3, 4], 0.5), 2.5)
+        self.assertEqual(percentile([1, 2, 3, 4], 0.0), 1)
+        self.assertEqual(percentile([1, 2, 3, 4], 1.0), 4)
+        self.assertIsNone(percentile([], 0.5))
+
+    def test_paired_bootstrap_counts_ties(self):
+        result = paired_bootstrap({"a": 0.5, "b": 0.7}, {"a": 0.5, "b": 0.7}, samples=50)
+        self.assertEqual(result["mean"], 0.0)
+        self.assertEqual(result["ties"], 2)
+        self.assertEqual(result["wins"], 0)
+        self.assertEqual(result["losses"], 0)

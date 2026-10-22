@@ -1,5 +1,7 @@
 # PRD: Hybrid on the Lake, v1
 
+This is the v1 fixture contract. v1.1 (FiQA) and v1.2 (dense and fusion) are delivered in `docs/roadmap.md` and `results/fiqa-report.md`.
+
 ## Problem
 
 DuckDB 2.0 and Qdrant 1.20 shipped a day apart. DuckDB already ranks text with BM25 (`fts`) and can do experimental HNSW (`vss`). Qdrant 1.20 ranks BM25 on text stored in the payload, with no sparse embedding and no hand-set average document length. The useful artifact is a bench that puts both on the same documents, the same grades, and the same `k` and `b`, then says where they agree.
@@ -13,7 +15,7 @@ First reader: a Qdrant Star who will ship a repo, a reproducible run, and later 
 1. A fixture corpus with editorial grades, small enough to rerun in seconds and obvious enough to debug by hand.
 2. A DuckDB 2.0 FTS arm. Stemmer off, stopwords off, lowercase on, `k=1.2`, `b=0.75`.
 3. A Qdrant 1.20 arm. Full-text index with `scoring: bm25`, `word` tokenizer, lowercase, the same `k` and `b`, sent as a `text` query with `using` set to the payload field. One shard. HNSW `m=0`, because the dense vector is a dummy slot the collection requires and is never searched.
-4. nDCG@10 in SQL (`sql/ndcg.sql`) and in Python. The bench aborts if they disagree by more than `1e-9`.
+4. nDCG@10 in SQL (`sql/metrics.sql`) and in Python. The bench aborts if they disagree by more than `1e-9`.
 5. A hand-checked nDCG example. Ranking `d1, d3, d2, d4` against grades `d1=3, d2=2, d4=1` scores `0.9304509197357168`. SQL matches it.
 6. Parquet rankings, Parquet nDCG, `results/run.json`, and `results/v1-report.md`.
 7. A version gate. Python `duckdb` must be 2.0.x. Qdrant must be 1.20.x. Anything else stops the run.

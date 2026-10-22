@@ -4,6 +4,10 @@ __pycache__/
 .DS_Store
 results/*.duckdb
 results/*.duckdb.wal
+results/fiqa/*.duckdb
+results/fiqa/*.duckdb.wal
+results/fiqa/_smoke/
+results/fiqa/scale/
 data/fiqa/
 data/scifact/
 data/beir/

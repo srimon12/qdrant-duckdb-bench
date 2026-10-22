@@ -1,0 +1,68 @@
+{
+  "generated_at": "2026-10-22T19:42:26.931960+00:00",
+  "machine": {
+    "platform": "macOS-26.5-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "cpu_count": 8,
+    "python": "3.14.3"
+  },
+  "queries": 100,
+  "sizes": [
+    10000,
+    25000,
+    57638
+  ],
+  "rows": [
+    {
+      "docs": 10000,
+      "duckdb": {
+        "build_seconds": 0.29897533300027135,
+        "p50_ms": 14.10868750008376,
+        "p95_ms": 16.39073685000767,
+        "bytes_total": 10498048,
+        "bytes_per_point": 1049.8048
+      },
+      "qdrant": {
+        "build_seconds": 0.9619756669999333,
+        "p50_ms": 2.118854499713052,
+        "p95_ms": 4.969733650159469,
+        "bytes_total": 24281088,
+        "bytes_per_point": 2428.1088
+      }
+    },
+    {
+      "docs": 25000,
+      "duckdb": {
+        "build_seconds": 0.8204847500001051,
+        "p50_ms": 20.497041499766055,
+        "p95_ms": 26.839333999305378,
+        "bytes_total": 22032384,
+        "bytes_per_point": 881.29536
+      },
+      "qdrant": {
+        "build_seconds": 1.767531625000629,
+        "p50_ms": 2.0248959999662475,
+        "p95_ms": 4.899494099208822,
+        "bytes_total": 60456960,
+        "bytes_per_point": 2418.2784
+      }
+    },
+    {
+      "docs": 57638,
+      "duckdb": {
+        "build_seconds": 1.5629899579998892,
+        "p50_ms": 34.60289600025135,
+        "p95_ms": 49.97620414978883,
+        "bytes_total": 105656320,
+        "bytes_per_point": 1833.1017731357786
+      },
+      "qdrant": {
+        "build_seconds": 4.182849875000102,
+        "p50_ms": 2.6348119999966,
+        "p95_ms": 5.197712499193585,
+        "bytes_total": 142163968,
+        "bytes_per_point": 2466.497241403241
+      }
+    }
+  ]
+}

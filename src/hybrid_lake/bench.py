@@ -16,12 +16,17 @@ from hybrid_lake.duck_arm import (
     search_fts,
     write_rankings,
 )
-from hybrid_lake.profile import PROFILE
-from hybrid_lake.qdrant_arm import QdrantText
+from hybrid_lake.profile import COLLECTIONS, PROFILE
+from hybrid_lake.qdrant_arm import (
+    QdrantStore,
+    fixture_points,
+    fixture_profile_text,
+)
 from hybrid_lake.scoring import assign_ranks, ndcg_at_k, overlap, tie_groups
 
 FIXTURE = ROOT / "data" / "fixture"
 RESULTS = ROOT / "results"
+COLLECTION = COLLECTIONS["fixture"]
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -35,7 +40,7 @@ def main(argv: list[str] | None = None) -> None:
 
 def run(qdrant_url: str, corpus: str = "fixture") -> dict:
     if corpus != "fixture":
-        raise SystemExit("v1 runs the fixture corpus only. FiQA is on the roadmap.")
+        raise SystemExit("This entry point runs the fixture. `make fiqa` runs FiQA.")
 
     duckdb_version = _duckdb_version()
     cli_version = _cli_version()
@@ -43,6 +48,7 @@ def run(qdrant_url: str, corpus: str = "fixture") -> dict:
     queries = _read_jsonl(FIXTURE / "queries.jsonl")
     qrels_rows = _read_jsonl(FIXTURE / "qrels.jsonl")
 
+    (RESULTS / "v1.duckdb").unlink(missing_ok=True)
     con = connect(RESULTS / "v1.duckdb")
     load_jsonl(con, "docs", FIXTURE / "docs.jsonl", "{doc_id: 'VARCHAR', text: 'VARCHAR'}")
     load_jsonl(
@@ -62,12 +68,39 @@ def run(qdrant_url: str, corpus: str = "fixture") -> dict:
     query_pairs = [(row["query_id"], row["text"]) for row in queries]
     duck_rows, duck_seconds = search_fts(con, query_pairs)
 
-    qdrant = QdrantText(qdrant_url)
-    if not qdrant.ready():
+    store = QdrantStore(qdrant_url)
+    if not store.ready():
         raise SystemExit(f"Qdrant is not ready at {qdrant_url}. Run `make up` and retry.")
-    qdrant_version = qdrant.version()
-    qdrant.recreate([(row["doc_id"], row["text"]) for row in docs])
-    qdrant_rows, qdrant_seconds = qdrant.search(query_pairs)
+    qdrant_version = store.version()
+    store.create_collection(COLLECTION, dense_dim=4, hnsw_m=PROFILE["hnsw_m"])
+    store.create_text_index(COLLECTION, fixture_profile_text())
+    store.upsert(COLLECTION, fixture_points([(row["doc_id"], row["text"]) for row in docs]))
+    store.wait_green(COLLECTION)
+
+    qdrant_rows: list[dict] = []
+    qdrant_seconds = 0.0
+    for query_id, text in query_pairs:
+        points, elapsed_ms = store.search_text(
+            COLLECTION,
+            "text",
+            text,
+            PROFILE["cutoff"],
+            PROFILE["bm25_k"],
+            PROFILE["bm25_b"],
+        )
+        qdrant_seconds += elapsed_ms / 1000
+        for rank, point in enumerate(points, start=1):
+            qdrant_rows.append(
+                {
+                    "arm": "qdrant_text",
+                    "split": "test",
+                    "query_id": query_id,
+                    "doc_id": point["payload"]["doc_id"],
+                    "rank": rank,
+                    "score": float(point["score"]),
+                    "latency_ms": elapsed_ms,
+                }
+            )
 
     rankings = assign_ranks(duck_rows + qdrant_rows)
     ties = tie_groups(rankings)
@@ -77,7 +110,10 @@ def run(qdrant_url: str, corpus: str = "fixture") -> dict:
 
     RESULTS.mkdir(parents=True, exist_ok=True)
     con.execute(f"COPY rankings TO '{RESULTS / 'rankings.parquet'}' (FORMAT parquet)")
-    con.execute(f"COPY ndcg TO '{RESULTS / 'ndcg.parquet'}' (FORMAT parquet)")
+    con.execute(
+        f"COPY (SELECT arm, split, query_id, dcg, idcg, ndcg FROM metrics) "
+        f"TO '{RESULTS / 'ndcg.parquet'}' (FORMAT parquet)"
+    )
     con.close()
 
     summary = _summary(query_pairs, rankings, sql_ndcg)
@@ -130,12 +166,15 @@ def _check_sql_matches_python(sql_ndcg, rankings, qrels_rows) -> None:
     grades: dict[tuple[str, str], dict[str, float]] = {}
     for row in qrels_rows:
         grades.setdefault(row["query_id"], {})[row["doc_id"]] = float(row["grade"])
-    ranked: dict[tuple[str, str], list[str]] = {}
+    ranked: dict[tuple[str, str, str], list[str]] = {}
     for row in rankings:
-        ranked.setdefault((row["arm"], row["query_id"]), []).append(row["doc_id"])
-    sql_lookup = {(row["arm"], row["query_id"]): row["ndcg"] for row in sql_ndcg}
+        key = (row["arm"], row["split"], row["query_id"])
+        ranked.setdefault(key, []).append(row["doc_id"])
+    sql_lookup = {
+        (row["arm"], row["split"], row["query_id"]): row["ndcg"] for row in sql_ndcg
+    }
     for key, doc_ids in ranked.items():
-        arm, query_id = key
+        arm, _split, query_id = key
         python_score = ndcg_at_k(doc_ids, grades.get(query_id, {}), PROFILE["cutoff"])
         sql_score = sql_lookup.get(key)
         if python_score is None and sql_score is None:
@@ -257,7 +296,7 @@ def _duckdb_version() -> str:
 
     version = duckdb.__version__
     if not version.startswith("2.0"):
-        raise SystemExit(f"Python duckdb is {version}. v1 requires 2.0.x.")
+        raise SystemExit(f"Python duckdb is {version}. This bench requires 2.0.x.")
     return version
 
 
