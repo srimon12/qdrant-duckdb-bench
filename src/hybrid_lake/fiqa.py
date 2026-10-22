@@ -1260,7 +1260,7 @@ def _caveats() -> list[str]:
         "Dense vectors come from a local CPU model. A different embedding model changes the dense and fusion rows.",
         "The Qdrant `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its index terms.",
         "Fusion parameters were selected on the dev split and reported on the test split. Single arms were not tuned.",
-        "No tenant experiment, no concurrency, no quantization, and no pgvector arm in this run.",
+        "No concurrency, no quantization, and no pgvector arm in this run. The tenant probe uses a synthetic keyword assignment, not a customer workload.",
     ]
 
 

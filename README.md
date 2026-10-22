@@ -19,13 +19,14 @@ make test
 make bench
 make fiqa
 make scaling
+make tenants
 ```
 
 `make bench` and `make fiqa` expect Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333.
 
 `make fiqa` downloads FiQA-2018 on the first run, converts it to the three jsonl files, and embeds the corpus with a local FastEmbed model. The embeddings are cached under `data/fiqa/`; the first run pays the model download and the CPU embedding time.
 
-Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQA. Rows live in Parquet next to each report. The row-count probe is `results/fiqa/scaling.md`. The blog draft is `blog/draft.md`.
+Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQA. Rows live in Parquet next to each report. The row-count probe is `results/fiqa/scaling.md`. The tenant probe is `results/fiqa/tenants.md`. The blog draft is `blog/draft.md`.
 
 ## Layout
 
@@ -40,6 +41,7 @@ Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQ
 | `src/hybrid_lake/token_diff.py` | DuckDB versus Qdrant tokenizer diff |
 | `src/hybrid_lake/report.py` | Deterministic Markdown from `results/fiqa/run.json` |
 | `src/hybrid_lake/scaling.py` | DuckDB versus Qdrant text latency at 10k, 25k, and 57k documents |
+| `src/hybrid_lake/tenants.py` | Synthetic tenant split and `params.idf.corpus` measurement |
 | `sql/create_fts.sql` | DuckDB FTS, aligned: no stemmer, no stopwords |
 | `sql/create_fts_default.sql` | DuckDB FTS defaults: Porter, English stopwords |
 | `sql/metrics.sql` | nDCG, recall, and MRR per arm, split, and query |

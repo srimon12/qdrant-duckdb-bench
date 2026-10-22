@@ -100,6 +100,27 @@ The paired comparison against dense is the number that matters. The selected fus
 
 So the right sentence is not "hybrid search wins." It is "on FiQA, with MiniLM, fusion's point estimate is above dense and the interval is not." If you need fusion for a different reason, run this check on your own labels. If you are choosing a keyword engine, the fusion result does not decide it.
 
+## Tenants
+
+The docs warn that shard-wide BM25 statistics blend tenants. I built a synthetic tenant split on FiQA to measure the size of that effect.
+
+The assignment is a keyword taxonomy. A document lands in the first matching tenant: mortgage, tax, retirement, investing, credit, then general. That gives one large general tenant and several smaller topic tenants with different vocabularies. The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`, which scopes IDF and average document length to the tenant.
+
+| Tenant | Docs | Queries | nDCG shard stats | nDCG tenant stats | Delta | 95% CI |
+| --- | --- | --- | --- | --- | --- | --- |
+| retirement | 1,547 | 56 | 0.3680 | 0.3780 | +0.0100 | [-0.0212, +0.0370] |
+| mortgage | 2,744 | 92 | 0.2821 | 0.2639 | -0.0183 | [-0.0394, +0.0059] |
+| credit | 3,783 | 79 | 0.2401 | 0.2440 | +0.0039 | [-0.0108, +0.0210] |
+| tax | 7,869 | 202 | 0.3149 | 0.3281 | +0.0131 | [-0.0020, +0.0282] |
+| investing | 10,335 | 326 | 0.2875 | 0.2792 | -0.0082 | [-0.0185, +0.0011] |
+| general | 31,360 | 244 | 0.2475 | 0.2523 | +0.0048 | [-0.0057, +0.0155] |
+
+Every interval crosses zero. The largest absolute change is the mortgage tenant at -0.0183. The smallest tenant, retirement at 1,547 documents, gains +0.0100. The direction flips by tenant. Global statistics helped mortgage and hurt retirement.
+
+That is the useful result. The mechanism is real, but it is not a guaranteed win or a guaranteed loss. On this synthetic split, the switch did not produce a difference the data can separate. If you run a shared collection with BM25 and tenants have distinct vocabularies, measure your tenants. Do not enable `idf.corpus` because a blog post said it is best practice, and do not skip it because this table is small.
+
+The caveat is important. The tenant assignment is synthetic. The queries are global FiQA queries whose positive qrels fall in the tenant, and the qrels are restricted to the tenant. It measures the mechanism, not a customer workload.
+
 ## The scale curve and the decision
 
 I ran the two text arms on 10,000, 25,000, and 57,638 documents with the same 100 test queries.
@@ -118,7 +139,7 @@ That gives a decision with a named row count, not a vibe.
 
 - One tenant, keyword-only, ordinary SQL filters, and a p95 budget above 50 ms at this size: DuckDB is enough. The quality is identical to the aligned Qdrant text arm. There is no second process to run.
 - A p95 budget below 10 ms, dense fusion, payload filters before HNSW, per-tenant statistics, or an index that has to stay up while the lake reloads: Qdrant. The 1.20 text index gives you the keyword leg without a sparse embedding pass.
-- Shared collection with BM25 and more than one tenant: set `params.idf.corpus` or put the tenant on its own shard. This post did not measure that. The tenant experiment is next.
+- Shared collection with BM25 and more than one tenant: the tenant section measures `params.idf.corpus` on this synthetic split. The effect was small and no interval excluded zero. Measure your own tenants before you make the switch a default.
 
 The fixture is still the smoke test. The FiQA table is the citable one. The repo has both.
 
@@ -155,4 +176,4 @@ make fiqa
 
 The artifacts are `results/fiqa-report.md`, `results/fiqa/rankings.parquet`, `results/fiqa/metrics.parquet`, `results/fiqa/arms.parquet`, `results/fiqa/builds.parquet`, and `results/fiqa/scaling.md`. The report generator is `src/hybrid_lake/report.py`. The tables in this post come from those files.
 
-The next chapters are the tenant distortion measurement, the pgvector migration, and TurboQuant under write load. They reuse the same rankings and qrels shape. The point of the repo is that the next arm is a row in the same file, not a new demo.
+The tenant measurement is in this post. The next chapters are the pgvector migration and TurboQuant under write load. They reuse the same rankings and qrels shape. The point of the repo is that the next arm is a row in the same file, not a new demo.

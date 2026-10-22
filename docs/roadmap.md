@@ -26,17 +26,15 @@ Exit met: the blog table is in `results/fiqa-report.md`; the draft is `blog/draf
 
 The old sparse arm was measured with three settings: server-default `avg_len=256`, measured `avg_len`, and aligned tokenization. Measured `avg_len` is the best keyword arm on FiQA at 0.2528. The 1.20 text index is simpler to operate, not a quality upgrade on this dataset.
 
-## v1.3. Tenants. Next.
+## v1.3. Tenants. Done 2026-10-23.
 
-The tenant experiment is still the High-priority open topic. The current run has one tenant and does not measure `params.idf.corpus`. Build the skewed tenant mix on top of FiQA or a second labeled set, then compare nDCG for a small tenant with and without `idf.corpus`. The blog should not claim a tenant result until that run exists.
+Synthetic keyword tenants on FiQA: mortgage, tax, retirement, investing, credit, and general. Sizes run from 1,547 to 31,360 documents. The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`. A tenant keyword index with `is_tenant=true` is created before the points.
 
-## v1.3. Tenants.
+The effect is small. The largest absolute change is mortgage at -0.0183 nDCG. The smallest tenant, retirement at 1,547 documents, gains +0.0100. Every 95% interval crosses zero. The direction flips by tenant, so global statistics helped one tenant and hurt another.
 
-Skewed synthetic tenants on top of FiQA passages, or a second labeled set you control: many small tenants, a few large ones, disjoint vocabularies plus a shared one. Same queries with and without `params.idf.corpus`. Report nDCG for a small tenant. If the drop is tiny, write that. The labs multitenancy guide already explains the switch. This version only measures it.
+Exit met: `results/fiqa/tenants.md` and `results/fiqa/tenants.json`. The blog includes the table with the negative result. The assignment is synthetic; do not describe it as a customer workload.
 
-`is_tenant=true` on the tenant key, created before any HNSW build.
-
-## v1.4. pgvector, one chapter.
+## v1.4. pgvector, one chapter. Next.
 
 DuckDB 2.0 `CONNECT 'postgres:dbname=... host=...'` reads a pgvector table, `COPY` to Parquet, load Qdrant, put recall and latency in the same results file. That is the migration post. Snapshot cutover stays a short appendix after the numbers exist.
 

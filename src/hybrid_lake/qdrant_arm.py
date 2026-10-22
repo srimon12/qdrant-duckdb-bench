@@ -89,6 +89,25 @@ class QdrantStore:
         )
         return time.perf_counter() - started
 
+    def create_keyword_index(
+        self,
+        name: str,
+        field: str,
+        *,
+        is_tenant: bool = False,
+    ) -> float:
+        started = time.perf_counter()
+        schema: dict = {"type": "keyword"}
+        if is_tenant:
+            schema["is_tenant"] = True
+        self._json(
+            "PUT",
+            f"/collections/{name}/index?wait=true",
+            {"field_name": field, "field_schema": schema},
+            timeout=300,
+        )
+        return time.perf_counter() - started
+
     def upsert(self, name: str, points: list[dict], batch_size: int = 256) -> float:
         started = time.perf_counter()
         for start in range(0, len(points), batch_size):

@@ -63,3 +63,15 @@ The v1 fixture profile did not set `ascii_folding`. FiQA has accented text, so t
 ## The score ratio is a diagnostic
 
 The Qdrant/DuckDB score ratio is not a ranker and not a calibration step. A constant `ln(10)` says the token streams and BM25 formulas agree up to log base. A varying ratio says the inputs differ. The FiQA aligned pair is constant. The default-sparse pair is not.
+
+## Tenants are a keyword taxonomy, not a random split
+
+A random tenant split would give every tenant the same vocabulary, so global IDF would barely differ. The tenant probe assigns each FiQA document to the first matching keyword rule: mortgage, tax, retirement, investing, credit, general. That gives one large general tenant and several smaller tenants with different vocabularies. It is still synthetic. The queries are global FiQA queries whose positive qrels fall in the tenant, and the qrels are restricted to the tenant.
+
+The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`. The `tenant` keyword index is created with `is_tenant=true` before the points.
+
+The result is small. Every tenant's 95% interval crosses zero. The direction flips by tenant. Do not claim that tenant-scoped statistics are a universal win or a universal loss. Claim that the switch changes the ranking and must be measured on the tenant's own data.
+
+## The tenant probe is separate from the main run
+
+`tenants.py` builds its own collection and writes `results/fiqa/tenants.json`. It does not change the main FiQA rankings. The report reads the tenant section from the same `run.json` after `_publish` adds it. A rerun of `make fiqa` removes the tenant section from `run.json`, so rerun `make tenants` after a FiQA rerun if the post uses it.

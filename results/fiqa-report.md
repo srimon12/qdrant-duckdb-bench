@@ -122,6 +122,29 @@ DuckDB p95 moved from 16.39 ms at 10,000 documents to 49.98 ms at 57,638. Qdrant
 
 The last point is 49.98 ms, within 5% of the 50 ms budget. A 50 ms budget stops being comfortable at this corpus size on this machine.
 
+## Per-tenant statistics
+
+The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`, which scopes IDF and average document length to the tenant. The assignment is a keyword taxonomy, not a customer workload.
+
+
+
+| Tenant | Docs | Queries | nDCG global | nDCG tenant | Delta | 95% CI |
+| --- | --- | --- | --- | --- | --- | --- |
+| retirement | 1,547 | 56 | 0.3680 | 0.3780 | +0.0100 | [-0.0212, +0.0370] |
+| mortgage | 2,744 | 92 | 0.2821 | 0.2639 | -0.0183 | [-0.0394, +0.0059] |
+| credit | 3,783 | 79 | 0.2401 | 0.2440 | +0.0039 | [-0.0108, +0.0210] |
+| tax | 7,869 | 202 | 0.3149 | 0.3281 | +0.0131 | [-0.0020, +0.0282] |
+| investing | 10,335 | 326 | 0.2875 | 0.2792 | -0.0082 | [-0.0185, +0.0011] |
+| general | 31,360 | 244 | 0.2475 | 0.2523 | +0.0048 | [-0.0057, +0.0155] |
+
+
+
+The largest absolute change is `mortgage` at -0.0183 nDCG.
+
+No tenant interval excludes zero. On this split, the statistics switch changed the ranking, but the data cannot separate the two settings.
+
+The direction flips by tenant. Global IDF helped the mortgage tenant and hurt the retirement tenant. That is the reason to measure a shared collection rather than assume the switch is a win or a loss.
+
 ## What the numbers support
 
 At 57,638 documents on this machine, DuckDB FTS scored 0.2406 nDCG@10 at a p95 of 51.31 ms. Qdrant text BM25 scored 0.2406 at a p95 of 4.48 ms.
@@ -136,13 +159,15 @@ One tenant, ordinary SQL filters, and a p95 budget above the DuckDB number do no
 
 The bytes-per-point column is the cost of the collection that arm queried. The text-only and dense-only collections are minimal. The hybrid collection carries both indexes and the payload. Do not compare the DuckDB file size to a Qdrant vector size as if they were the same object.
 
+The tenant probe found no tenant whose 95% interval excluded zero. The switch changed rankings, but the synthetic split cannot separate the two settings. Measure your own tenants before making `idf.corpus` a default.
+
 ## Caveats
 
 - One machine, one Qdrant shard, one run, localhost HTTP. Latency is directional, not a service-level result.
 - Dense vectors come from a local CPU model. A different embedding model changes the dense and fusion rows.
 - The Qdrant `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its index terms.
 - Fusion parameters were selected on the dev split and reported on the test split. Single arms were not tuned.
-- No tenant experiment, no concurrency, no quantization, and no pgvector arm in this run.
+- No concurrency, no quantization, and no pgvector arm in this run. The tenant probe uses a synthetic keyword assignment, not a customer workload.
 
 ## Files
 

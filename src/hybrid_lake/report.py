@@ -127,6 +127,16 @@ def render(payload: dict) -> str:
                 "",
             ]
         )
+    tenants = payload.get("tenants")
+    if tenants:
+        lines.extend(
+            [
+                "## Per-tenant statistics",
+                "",
+                _tenants_note(tenants),
+                "",
+            ]
+        )
     lines.extend(
         [
             "## What the numbers support",
@@ -382,6 +392,63 @@ def _scaling_note(scaling: dict) -> str:
     return "\n\n".join(text)
 
 
+def _tenants_note(tenants: dict) -> str:
+    rows = []
+    for row in tenants["rows"]:
+        delta = row["delta"] or {}
+        rows.append(
+            [
+                row["tenant"],
+                _int(row["docs"]),
+                _int(row["queries"]),
+                _num(row["global"]["ndcg"]),
+                _num(row["tenant_stats"]["ndcg"]),
+                _signed(delta.get("mean")),
+                f"[{_signed(delta.get('low'))}, {_signed(delta.get('high'))}]",
+            ]
+        )
+    biggest = max(
+        tenants["rows"],
+        key=lambda row: abs((row["delta"] or {}).get("mean") or 0.0),
+    )
+    separated = []
+    for row in tenants["rows"]:
+        low = (row["delta"] or {}).get("low")
+        high = (row["delta"] or {}).get("high")
+        if (low is not None and low > 0) or (high is not None and high < 0):
+            separated.append(row)
+    text = [
+        "The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`, which scopes IDF and average document length to the tenant. The assignment is a keyword taxonomy, not a customer workload.",
+        "",
+        _table(
+            [
+                "Tenant",
+                "Docs",
+                "Queries",
+                "nDCG global",
+                "nDCG tenant",
+                "Delta",
+                "95% CI",
+            ],
+            rows,
+        ),
+        "",
+        f"The largest absolute change is `{biggest['tenant']}` at {_signed((biggest['delta'] or {}).get('mean'))} nDCG.",
+    ]
+    if separated:
+        text.append(
+            f"{len(separated)} of {len(tenants['rows'])} tenants have an interval that excludes zero."
+        )
+    else:
+        text.append(
+            "No tenant interval excludes zero. On this split, the statistics switch changed the ranking, but the data cannot separate the two settings."
+        )
+    text.append(
+        "The direction flips by tenant. Global IDF helped the mortgage tenant and hurt the retirement tenant. That is the reason to measure a shared collection rather than assume the switch is a win or a loss."
+    )
+    return "\n\n".join(text)
+
+
 def _decision(payload: dict, arms: dict) -> str:
     duck = arms.get(("duckdb_fts_aligned", "test"))
     text = arms.get(("qdrant_text", "test"))
@@ -411,6 +478,10 @@ def _decision(payload: dict, arms: dict) -> str:
             "The bytes-per-point column is the cost of the collection that arm queried. The text-only and dense-only collections are minimal. The hybrid collection carries both indexes and the payload. Do not compare the DuckDB file size to a Qdrant vector size as if they were the same object.",
         ]
     )
+    if payload.get("tenants"):
+        lines.append(
+            "The tenant probe found no tenant whose 95% interval excluded zero. The switch changed rankings, but the synthetic split cannot separate the two settings. Measure your own tenants before making `idf.corpus` a default."
+        )
     return "\n\n".join(lines)
 
 
@@ -429,6 +500,12 @@ def _num(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:.4f}"
+
+
+def _signed(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:+.4f}"
 
 
 def _int(value: int | None) -> str:

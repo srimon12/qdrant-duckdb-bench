@@ -10,7 +10,8 @@ Date: 2026-10-23. Machine: this Mac, arm64, Docker via OrbStack. The folder is o
 make test
 make bench
 make fiqa
-PYTHONPATH=src .venv/bin/python -m hybrid_lake.scaling --qdrant http://127.0.0.1:6335
+make scaling
+make tenants
 ```
 
 `make test` ran 25 unit tests. `make bench` wrote the fixture report. `make fiqa` wrote the FiQA report and Parquet. The scaling probe wrote `results/fiqa/scaling.md` and updated the main report with the scale section.
@@ -40,12 +41,26 @@ The selected fusion beats dense by `+0.0112` nDCG, 95% CI `[-0.0062, +0.0284]`, 
 
 The scale probe: DuckDB p95 16.4 ms at 10k, 26.8 ms at 25k, 50.0 ms at 57,638. Qdrant p95 5.0, 4.9, 5.2 ms. DuckDB builds 0.3, 0.8, 1.6 s. Qdrant builds 1.0, 1.8, 4.2 s.
 
+## The tenant result
+
+Synthetic keyword tenants on FiQA: mortgage, tax, retirement, investing, credit, general. 1,547 to 31,360 documents. The retrieval filter is the tenant in both arms; the only change is `params.idf.corpus`.
+
+| Tenant | Docs | Queries | nDCG global | nDCG tenant | Delta | 95% CI |
+| --- | --- | --- | --- | --- | --- | --- |
+| retirement | 1,547 | 56 | 0.3680 | 0.3780 | +0.0100 | [-0.0212, +0.0370] |
+| mortgage | 2,744 | 92 | 0.2821 | 0.2639 | -0.0183 | [-0.0394, +0.0059] |
+| credit | 3,783 | 79 | 0.2401 | 0.2440 | +0.0039 | [-0.0108, +0.0210] |
+| tax | 7,869 | 202 | 0.3149 | 0.3281 | +0.0131 | [-0.0020, +0.0282] |
+| investing | 10,335 | 326 | 0.2875 | 0.2792 | -0.0082 | [-0.0185, +0.0011] |
+| general | 31,360 | 244 | 0.2475 | 0.2523 | +0.0048 | [-0.0057, +0.0155] |
+
+Every interval crosses zero. The largest absolute change is mortgage at -0.0183. The smallest tenant gains +0.0100. The direction flips by tenant. The mechanism is real; this split cannot separate the two settings. The assignment is synthetic, so do not call it a customer workload.
+
 ## Where to start next
 
-1. v1.3 tenants in `docs/roadmap.md`. The tenant experiment is the High-priority open topic. `params.idf.corpus` is not measured yet. Do not write the tenant paragraph from the docs alone.
-2. Publish the post. The draft is `blog/draft.md`. It quotes only the FiQA artifacts. If a number changes, rerun `make fiqa` and `python -m hybrid_lake.report results/fiqa/run.json`.
-3. Optional: a second labeled corpus. `data/download.py` knows SciFact. `fiqa.py` writes to `results/fiqa/` and uses the FiQA collection names, so a second corpus needs its own output directory and collection prefix before its numbers can sit beside FiQA.
-4. Optional: pgvector via DuckDB `CONNECT`, then TurboQuant under write load. Both are in `docs/roadmap.md`.
+1. Publish the post. The draft is `blog/draft.md`. It quotes only the FiQA artifacts, the scale probe, and the tenant probe. If a number changes, rerun the affected command and `python -m hybrid_lake.report results/fiqa/run.json`.
+2. Optional: a second labeled corpus. `data/download.py` knows SciFact. `fiqa.py` writes to `results/fiqa/` and uses the FiQA collection names, so a second corpus needs its own output directory and collection prefix before its numbers can sit beside FiQA.
+3. Optional: pgvector via DuckDB `CONNECT`, then TurboQuant under write load. Both are in `docs/roadmap.md`.
 
 ## Files you will touch first
 
@@ -59,6 +74,7 @@ The scale probe: DuckDB p95 16.4 ms at 10k, 26.8 ms at 25k, 50.0 ms at 57,638. Q
 ## Known sharp edges
 
 - `make fiqa` recreates the `hybrid_lake_fiqa_text`, `hybrid_lake_fiqa_sparse_*`, `hybrid_lake_fiqa_dense`, and `hybrid_lake_fiqa_hybrid` collections. It deletes only those names. It does not touch `hybrid_lake_v1` or the Qdrant on 6333.
+- `make tenants` recreates `hybrid_lake_fiqa_tenants` with 57,638 text points and a `tenant` keyword index. It does not touch the other FiQA collections.
 - The scaling probe reuses the 57k `hybrid_lake_fiqa_text` collection and the 57k aligned DuckDB file. It creates `hybrid_lake_fiqa_scale_10000` and `hybrid_lake_fiqa_scale_25000`. Those are left for inspection.
 - The embedding cache is `data/fiqa/dense_docs.npy` and `dense_queries.npy`. The full doc embed took about 21 minutes on this machine. Do not delete the cache casually.
 - The first `make fiqa` on a fresh machine downloads the model and embeds the corpus. It is the long step, not the indexing.

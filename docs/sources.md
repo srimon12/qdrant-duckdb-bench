@@ -48,6 +48,8 @@ A Large submission needs reproducible code, not a feature tour, and it has to be
 - Qdrant hybrid tuning order, held-out validation, and the RRF `k` values used here. https://qdrant.tech/documentation/search-tuning/how-to-tune-hybrid-search/
 - Sparse BM25 options, including `avg_len`, `stemmer`, `stopwords`, and `ascii_folding`. https://qdrant.tech/documentation/search/text-search/sparse-vector-search/
 - FastEmbed text embeddings and the default `BAAI/bge-small-en-v1.5`. The run uses `sentence-transformers/all-MiniLM-L6-v2` for CPU speed. https://qdrant.tech/documentation/fastembed/fastembed-quickstart/
+- Per-tenant scoring statistics, the `params.idf.corpus` shape, the empty-corpus fallback, and the `is_tenant` index. https://qdrant.tech/documentation/manage-data/multitenancy/#per-tenant-scoring-statistics
+- The tenant probe assigns tenants with a keyword taxonomy. It is not a customer workload. The queries are global FiQA queries whose positive qrels fall in the tenant; the qrels are restricted to the tenant.
 - DuckDB FTS `match_bm25` defaults and the index knobs. https://duckdb.org/docs/2.0/core_extensions/full_text_search.html
 
 The `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its indexed terms. The aligned 50-document sample is an exact match on FiQA; that is evidence, not a proof for other languages or scripts.

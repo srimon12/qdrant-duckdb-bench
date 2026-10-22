@@ -84,9 +84,21 @@ def main() -> None:
     assert "## Main table, held-out test split" in report, "report missing main table"
     assert "Selected. RRF at k=" in report, "report missing selection"
     assert "## Scale probe" in report, "report missing scale probe"
+
+    tenants = payload.get("tenants")
+    if tenants:
+        on_disk = json.loads((RESULTS / "tenants.json").read_text())
+        assert tenants["rows"] == on_disk["rows"], "tenant rows drifted from tenants.json"
+        for row in tenants["rows"]:
+            delta = row["delta"]
+            assert delta["low"] <= delta["mean"] <= delta["high"], (
+                f"tenant CI does not contain the mean: {row['tenant']}"
+            )
+        assert "## Per-tenant statistics" in report, "report missing tenant section"
+
     print(
         f"OK arms={len(payload['arms'])} metrics={sum(row[2] for row in metrics.values())} "
-        f"scale_n={scale['n']}"
+        f"scale_n={scale['n']} tenants={len(tenants['rows']) if tenants else 0}"
     )
 
 

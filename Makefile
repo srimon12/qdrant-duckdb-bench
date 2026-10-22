@@ -1,7 +1,7 @@
 PYTHON ?= .venv/bin/python
 QDRANT_URL ?= http://127.0.0.1:6335
 
-.PHONY: venv up down test bench fiqa fiqa-smoke scaling verify
+.PHONY: venv up down test bench fiqa fiqa-smoke scaling tenants verify
 
 venv:
 	python3 -m venv .venv
@@ -30,6 +30,9 @@ fiqa-smoke: data/fiqa/docs.jsonl
 
 scaling: data/fiqa/docs.jsonl
 	PYTHONPATH=src $(PYTHON) -m hybrid_lake.scaling --qdrant $(QDRANT_URL)
+
+tenants: data/fiqa/docs.jsonl
+	PYTHONPATH=src $(PYTHON) -m hybrid_lake.tenants --qdrant $(QDRANT_URL)
 
 verify:
 	PYTHONPATH=src $(PYTHON) scripts/verify_results.py

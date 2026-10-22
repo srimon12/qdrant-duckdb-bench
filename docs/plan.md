@@ -123,6 +123,14 @@ The order is the Qdrant tuning guide, not a preference:
 
 `k` and weights are selected on dev only. A weight pair is only valid for the `k` it was measured with.
 
+## Tenant probe
+
+`tenants.py` is separate from the main FiQA run. It assigns every FiQA document to the first matching keyword tenant (mortgage, tax, retirement, investing, credit, general), builds `hybrid_lake_fiqa_tenants` with the aligned text index and a `tenant` keyword index with `is_tenant=true`, and runs the same query twice. The retrieval filter is the tenant in both. The second query adds `params.idf.corpus` with the tenant filter.
+
+The qrels are restricted to the tenant. That matters. A query whose relevant documents span tenants cannot be judged against a tenant-filtered corpus without dropping the other tenants' positives.
+
+The probe writes `results/fiqa/tenants.json` and `tenants.md`, then adds the section to `run.json` and the main report. It is a mechanism measurement, not a customer workload.
+
 ## What the next corpus must look like
 
 Same three jsonl files as `data/fixture/`: `docs.jsonl` (`doc_id`, `text`), `queries.jsonl` (`query_id`, `text`), `qrels.jsonl` (`query_id`, `doc_id`, `grade`). `data/download.py` already knows FiQA and SciFact. `fiqa.py` currently writes under `results/fiqa/` and uses the FiQA collection names; a second corpus needs its own output directory and collection prefix before its numbers can sit beside FiQA. Keep the fixture run as the smoke test.
