@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+results/*.duckdb
+results/*.duckdb.wal
+data/fiqa/
+data/scifact/
+data/beir/
+data/raw/
+*.npy
+*.snapshot

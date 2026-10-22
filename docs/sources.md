@@ -1,0 +1,49 @@
+# Sources
+
+What the code follows, and what it deliberately does not copy.
+
+## Releases
+
+- DuckDB 2.0.0 announcement, 2026-10-21. https://duckdb.org/2026/10/21/announcing-duckdb-200.html
+- Qdrant 1.20 post, 2026-10-22. https://qdrant.tech/blog/qdrant-1.20.x/
+- Qdrant 1.20 press note. https://www.businesswire.com/news/home/20261022243967/en/Qdrant-1.20-Simplifies-Hybrid-Search-by-Ranking-Keywords-Directly-on-Stored-Text
+
+The image digest pulled on this machine: `sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2`. Server commit from `GET /`: `222b2e44ab1c3f17e8246396ead6558e45041df7`.
+
+## Qdrant behavior v1 implements
+
+- Full-text BM25, including per-query `k` and `b`, and `using` set to the payload field. https://qdrant.tech/documentation/search/text-search/full-text-search/
+- Default full-text processing is the `word` tokenizer plus lowercase, no stemmer, no stopwords. Sparse `qdrant/bm25` is the opposite: English stemming and stopwords, and you still set `avg_len`. v1 uses the new index, not the sparse model.
+- BM25 statistics are per shard. https://qdrant.tech/documentation/search/text-search/full-text-search/ (Corpus Statistics)
+- Per-tenant statistics via `params.idf.corpus`, not built yet. https://qdrant.tech/documentation/manage-data/multitenancy/
+- HNSW `m=0` disables the global graph. From the multitenancy page. Used here only so the dummy vector is not indexed.
+
+## Qdrant skills that constrain later versions
+
+Loaded from `skills.qdrant.tech` while choosing the project. They still describe sparse BM25, which is why a community bench of the new text query is the gap.
+
+- Prefetch skill. Sparse `avg_len` is not computed for you. Do not choose a method without measuring it. https://skills.qdrant.tech/qdrant-search-quality/search-strategies/hybrid-search/prefetches/SKILL.md
+- Fusion skill. Start at RRF `k=2`, compare DBSF, then sweep `k`, then weights. Do not mix raw BM25 with cosine. https://skills.qdrant.tech/qdrant-search-quality/search-strategies/hybrid-search/combining-searches/SKILL.md
+- Memory tiers. https://skills.qdrant.tech/qdrant-performance-optimization/memory-usage-optimization/SKILL.md
+- Score boosting. A formula with no prefetch fails. An unscaled decay swamps an RRF score of 1.0. https://qdrant.tech/documentation/search/search-relevance/ and https://qdrant.tech/course/beginners/module-6/ranking-and-reranking/
+
+## DuckDB behavior v1 implements
+
+- FTS extension. `match_bm25` defaults `k=1.2`, `b=0.75`. Index defaults are Porter and English stopwords, which v1 turns off. Local copy used while writing this: the duckdb-2-skills checkout of `research/sources/duckdb-2.0/core_extensions/full_text_search.md`. Published page: https://duckdb.org/docs/2.0/core_extensions/full_text_search.html
+- CLI version gate uses `duckdb -no-agent --version`, from the `duckdb` skill in that checkout. The bench itself uses the Python package so a query is not charged process startup.
+- `vss` is experimental HNSW. Not in v1. https://duckdb.org/docs/2.0/core_extensions/vss.html
+- Quack is beta and not a search server. https://duckdb.org/quack/faq.html
+
+## Stars bar this repo is aimed at
+
+Handbook: https://qdrant.github.io/qdrant-stars-handbook/
+
+A Large submission needs reproducible code, not a feature tour, and it has to be shared. v1 is the reproducible core. It becomes that submission when a labeled corpus and the fusion chapter exist, and when the post is actually published. See `docs/roadmap.md`.
+
+## Market context, not implemented
+
+- `@mastra/duckdb` 1.15.0, published 2026-10-21, is an in-process HNSW store. https://www.npmjs.com/package/@mastra/duckdb
+- Official code search demo still prefetches sparse `Qdrant/bm25`. https://github.com/qdrant/demo-code-search
+- `qdrant-labs/multitenancy-qdrant-guide` shipped 2026-10-19. Do not rewrite it. Measure `idf.corpus` instead.
+
+The longer argument is `docs/research.md`.

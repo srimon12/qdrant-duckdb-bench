@@ -1,0 +1,10 @@
+{"query_id":"q_alpha_beta","doc_id":"d1","grade":3}
+{"query_id":"q_alpha_beta","doc_id":"d2","grade":3}
+{"query_id":"q_alpha_beta","doc_id":"d3","grade":1}
+{"query_id":"q_alpha_beta","doc_id":"d5","grade":1}
+{"query_id":"q_alpha_beta","doc_id":"d6","grade":1}
+{"query_id":"q_gamma","doc_id":"d6","grade":3}
+{"query_id":"q_gamma","doc_id":"d1","grade":2}
+{"query_id":"q_gamma","doc_id":"d5","grade":1}
+{"query_id":"q_delta","doc_id":"d4","grade":2}
+{"query_id":"q_delta","doc_id":"d5","grade":1}

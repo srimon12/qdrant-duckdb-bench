@@ -1,0 +1,152 @@
+{
+  "corpus": "fixture",
+  "profile": {
+    "name": "aligned-v1",
+    "lowercase": true,
+    "stemmer": "none",
+    "stopwords": "none",
+    "duckdb_ignore": "(\\.|[^a-z0-9])+",
+    "duckdb_strip_accents": true,
+    "qdrant_tokenizer": "word",
+    "bm25_k": 1.2,
+    "bm25_b": 0.75,
+    "cutoff": 10,
+    "shard_number": 1,
+    "hnsw_m": 0
+  },
+  "duckdb_python": "2.0.0",
+  "duckdb_cli": "v2.0.0 (Cyanoptera) d54cbbe3df",
+  "qdrant": "1.20.0",
+  "duckdb_fts_seconds": 0.03282237499843177,
+  "qdrant_text_seconds": 0.00356058400029724,
+  "queries": [
+    {
+      "query_id": "q_alpha_beta",
+      "duckdb_fts": [
+        "d2",
+        "d1",
+        "d5",
+        "d3",
+        "d6"
+      ],
+      "qdrant_text": [
+        "d2",
+        "d1",
+        "d5",
+        "d3",
+        "d6"
+      ],
+      "overlap": 1.0,
+      "ndcg_duckdb_fts": 1.0,
+      "ndcg_qdrant_text": 1.0
+    },
+    {
+      "query_id": "q_gamma",
+      "duckdb_fts": [
+        "d6",
+        "d1",
+        "d5"
+      ],
+      "qdrant_text": [
+        "d6",
+        "d1",
+        "d5"
+      ],
+      "overlap": 1.0,
+      "ndcg_duckdb_fts": 1.0,
+      "ndcg_qdrant_text": 1.0
+    },
+    {
+      "query_id": "q_delta",
+      "duckdb_fts": [
+        "d4",
+        "d5"
+      ],
+      "qdrant_text": [
+        "d4",
+        "d5"
+      ],
+      "overlap": 1.0,
+      "ndcg_duckdb_fts": 1.0,
+      "ndcg_qdrant_text": 1.0
+    },
+    {
+      "query_id": "q_absent",
+      "duckdb_fts": [],
+      "qdrant_text": [],
+      "overlap": 1.0,
+      "ndcg_duckdb_fts": null,
+      "ndcg_qdrant_text": null
+    }
+  ],
+  "ndcg": [
+    {
+      "arm": "duckdb_fts",
+      "query_id": "q_alpha_beta",
+      "dcg": 6.210318626022307,
+      "idcg": 6.210318626022307,
+      "ndcg": 1.0
+    },
+    {
+      "arm": "qdrant_text",
+      "query_id": "q_alpha_beta",
+      "dcg": 6.210318626022307,
+      "idcg": 6.210318626022307,
+      "ndcg": 1.0
+    },
+    {
+      "arm": "duckdb_fts",
+      "query_id": "q_delta",
+      "dcg": 2.6309297535714578,
+      "idcg": 2.6309297535714578,
+      "ndcg": 1.0
+    },
+    {
+      "arm": "qdrant_text",
+      "query_id": "q_delta",
+      "dcg": 2.6309297535714578,
+      "idcg": 2.6309297535714578,
+      "ndcg": 1.0
+    },
+    {
+      "arm": "duckdb_fts",
+      "query_id": "q_gamma",
+      "dcg": 4.7618595071429155,
+      "idcg": 4.7618595071429155,
+      "ndcg": 1.0
+    },
+    {
+      "arm": "qdrant_text",
+      "query_id": "q_gamma",
+      "dcg": 4.7618595071429155,
+      "idcg": 4.7618595071429155,
+      "ndcg": 1.0
+    }
+  ],
+  "score_ratio_qdrant_over_duckdb": {
+    "n": 10,
+    "min": 2.302584841940731,
+    "max": 2.302585356504287,
+    "mean": 2.3025850668585757
+  },
+  "ties": [
+    {
+      "arm": "duckdb_fts",
+      "query_id": "q_gamma",
+      "score": 0.27826302120199947,
+      "doc_ids": [
+        "d1",
+        "d5"
+      ]
+    },
+    {
+      "arm": "qdrant_text",
+      "query_id": "q_gamma",
+      "score": 0.64072424,
+      "doc_ids": [
+        "d1",
+        "d5"
+      ]
+    }
+  ]
+}
