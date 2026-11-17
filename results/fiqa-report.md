@@ -189,7 +189,7 @@ The graph build was 12.68x faster with PiPNN. The log names the method, and the 
 
 
 
-20,000 x 1536. No HNSW build, so the upload wall clock is the encoding path. The float32 row is the control and the exact top-10 reference.
+20,000 x 1536. No HNSW build. This is the full synchronous REST upsert path, not an isolated codec benchmark. The vectors are precomputed; the codec is a small fraction of the per-vector cost. The float32 row is the control and the exact top-10 reference.
 
 
 
@@ -202,7 +202,7 @@ The graph build was 12.68x faster with PiPNN. The log names the method, and the 
 | 1.20.0 | turbo16 | 775.1 | 6.9 KB | 100.0% |
 | 1.20.0 | turbo8 | 747.5 | 4.6 KB | 98.0% |
 
-The release's 2x codec claim did not show end to end at this scale. The upload is transport-bound. The byte reduction is real. Do not quote a 2x upload speedup.
+This probe measures the full synchronous REST upsert path, not the codec. The vectors were precomputed, so no embedding happens during upload. Each batch still pays Python `.tolist()`, JSON serialization, HTTP, Qdrant's JSON parse, WAL, and segment work. The codec is a small fraction of the per-vector cost, so this table can neither confirm nor refute the 2x codec claim. The PR's 2x is a single-vector AVX2 microbenchmark. Quote the byte reduction and the top-10 overlap from this probe; do not quote the upload wall clock as a codec result.
 
 ### Shared filter batch
 
@@ -212,6 +212,7 @@ Not measured. The release's 30k x 6-vector, 1000-result shape was too expensive 
 
 - **Cold storage**: Not measured. Local disk latency is microseconds. The 2 ms storage latency behind the release claim cannot be reproduced honestly on this machine, so a local cold-cache speedup would mislead.
 - **Shard transfer**: Not measured. A single node has no peer. The published 1.6x to 3.8x is at 0.2 ms to 5 ms RTT, and a loopback replicate does not enter that regime.
+- **Turbo codec**: Not measured. The upload probe measures the full synchronous request path, not the codec. The 2x SIMD claim is a single-vector microbenchmark; this repo did not run a Rust codec bench, so it neither confirms nor refutes it.
 
 ## What the numbers support
 

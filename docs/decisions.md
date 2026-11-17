@@ -92,7 +92,9 @@ The probe uses 100,000 random Gaussian 768d vectors, not FiQA. It creates the co
 
 ## Turbo is a datatype, not a quantization config
 
-`turbo16` and `turbo8` are vector datatypes that replace the originals; `quantization_config.turbo.bits` is a different feature. The probe uses 20,000 x 1536, no HNSW build, and measures upload wall clock. The 2x SIMD encoding claim did not show end to end because HTTP and serialization dominate. The top-10 overlap against float32 is the quality check. Do not quote a 2x upload speedup.
+`turbo16` and `turbo8` are vector datatypes that replace the originals; `quantization_config.turbo.bits` is a different feature. The probe uses 20,000 x 1536, no HNSW build, and measures the full synchronous REST upload path. The vectors are precomputed, so no embedding happens during upload. Each 256-point batch pays Python `.tolist()`, JSON serialization, HTTP, JSON parse, WAL, and segment work. The codec is a small fraction of the per-vector cost.
+
+The 2x SIMD claim is a single-vector AVX2 microbenchmark. The upload probe can neither confirm nor refute it. Do not quote the upload wall clock as a codec result. The top-10 overlap against float32 and the byte reduction are the usable results.
 
 ## Shared filters were skipped
 

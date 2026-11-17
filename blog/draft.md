@@ -137,7 +137,9 @@ The method is observable in the DEBUG log. The PiPNN run ends with `Finish main 
 
 The first attempt at this probe measured nothing. FiQA's 57k points split into four segments, and PiPNN only applies to a segment with at least 30,000 points. The corrected probe uploads with a high `indexing_threshold`, waits for the merge, then drops the threshold to force a fresh 100k-vector graph. That avoids healing an old graph. If you benchmark PiPNN on a collection that already has a graph, you will measure the healing path, not PiPNN.
 
-Turbo8 and Turbo16 are less exciting at this scale. They are datatypes, not quantization settings. At 20,000 x 1536 with no HNSW build, the upload wall clock was 781 us/vector for 1.20.1 turbo16 against 775 for 1.20.0, and 727 for 1.20.1 turbo8 against 748 for 1.20.0. The 2x SIMD encoding claim did not show end to end. HTTP and serialization dominate. The byte reduction is real, and the top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8.
+Turbo8 and Turbo16 are datatypes, not quantization settings. This probe measured the full synchronous REST upsert path, not the codec. The vectors were precomputed, so there is no embedding during upload. Each 256-point batch still paid Python `.tolist()`, JSON serialization, HTTP, Qdrant's JSON parse, WAL, and segment work. The codec is a few microseconds out of roughly 700 per vector, so a 2x codec change cannot move the total.
+
+The PR's 2x is a single-vector AVX2 microbenchmark. This probe neither confirms nor refutes it. The upload wall clock is not a codec result. The byte reduction is real, and the top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8. If you want the codec number, run the codec benchmark, not the HTTP upload.
 
 The shared-filter batch probe was stopped. The release shape is 30,000 points, six named vectors, and 1,000 results per vector. Every batch parses 6,000 hits, and it was too expensive for a laptop demo. I am not making a shared-filter claim. Cold storage and shard transfer are also not measured, for the reasons in the report.
 

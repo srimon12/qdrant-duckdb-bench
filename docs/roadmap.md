@@ -36,7 +36,7 @@ Qdrant moved to `v1.20.1` commit `95d89e51427f4217bf7b496e039ef0a069ebe342`. The
 
 PiPNN is real. On a 100,000 x 768 graph build, one 100k-vector graph, three runs per method, the median graph build was 4.52 s with PiPNN and 57.24 s with HNSW on the same 1.20.1 image. That is 12.68x, close to the paper's 12.9x. The method comes from the DEBUG `Finish main graph ... with PiPNN` line and the telemetry flag.
 
-Turbo8 and Turbo16 are datatypes, not quantization. At 20,000 x 1536 with no HNSW build, the upload wall clock is transport-bound: 1.20.1 turbo16 781 us/vector against 1.20.0 775 us/vector, turbo8 727 against 748. The 2x codec claim did not show end to end. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8. The byte reduction is real.
+Turbo8 and Turbo16 are datatypes, not quantization. At 20,000 x 1536 with no HNSW build, the probe measures the full synchronous REST upload path. The vectors are precomputed; the per-vector cost includes Python `.tolist()`, JSON serialization, HTTP, JSON parse, WAL, and segment work. The codec is a small fraction, so the upload probe neither confirms nor refutes the 2x codec claim. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8. The byte reduction is real. A codec-level result needs a codec-level benchmark, which this repo did not run.
 
 The shared-filter batch probe was stopped. The release shape is 30k points, six named vectors, and 1,000 results per vector; every batch parses 6,000 hits. It was too expensive for this laptop demo. No shared-filter claim is made. Cold storage and shard transfer are also skipped with reasons in `results/fiqa/qdrant-1.20.1.md`.
 

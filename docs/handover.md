@@ -20,7 +20,7 @@ The main FiQA table now uses Qdrant `v1.20.1`, one segment for the dense and hyb
 
 PiPNN reproduced. On 100,000 x 768, three runs per method, the median graph build was 4.52 s with PiPNN and 57.24 s with HNSW on the same 1.20.1 image, 12.68x. The method is in the DEBUG log and the telemetry flag. The probe is synthetic and build-only.
 
-Turbo8/16 did not show the 2x encode claim end to end at 20,000 x 1536. The upload is transport-bound: 1.20.1 turbo16 781 us/vector against 1.20.0 775, turbo8 727 against 748. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8.
+Turbo8/16 measure the full synchronous REST upload path, not the codec. The vectors are precomputed; the per-vector cost includes Python `.tolist()`, JSON serialization, HTTP, JSON parse, WAL, and segment work. The codec is a small fraction. The upload probe neither confirms nor refutes the 2x codec claim; a codec-level benchmark was not run. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8.
 
 The shared-filter probe was stopped. The 30k x 6-vector, 1000-result shape parses 6,000 hits per batch and is too expensive for this laptop demo. No shared-filter claim. Cold storage and shard transfer are skipped with reasons in `results/fiqa/qdrant-1.20.1.md`.
 

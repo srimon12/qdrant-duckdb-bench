@@ -80,6 +80,12 @@ def run(
                 "is at 0.2 ms to 5 ms RTT, and a loopback replicate does not enter "
                 "that regime."
             ),
+            "turbo_codec": (
+                "Not measured. The upload probe measures the full synchronous request "
+                "path, not the codec. The 2x SIMD claim is a single-vector microbenchmark; "
+                "this repo did not run a Rust codec bench, so it neither confirms nor "
+                "refutes it."
+            ),
         },
     }
     if only in (None, "pipnn"):
@@ -596,7 +602,9 @@ def _markdown(payload: dict) -> str:
             [
                 "## Turbo8 and Turbo16",
                 "",
-                f"{TURBO_POINTS:,} x {TURBO_DIM}. No HNSW build, so the upload wall clock is the encoding path. "
+                f"{TURBO_POINTS:,} x {TURBO_DIM}. No HNSW build. This is the full "
+                "synchronous REST upsert path, not an isolated codec benchmark. The vectors "
+                "are precomputed; the codec is a small fraction of the per-vector cost. "
                 "The float32 row is the control and the exact top-10 reference.",
                 "",
                 "| Version | Datatype | Upload us/vector | Total | Top-10 vs float32 | Bytes/point |",
@@ -621,7 +629,15 @@ def _markdown(payload: dict) -> str:
                     lines.append(
                         f"- {version} {datatype}: median {_median(values):.1f} us/vector"
                     )
-        lines.append("")
+        lines.extend(
+            [
+                "",
+                "The PR's 2x codec claim is a single-vector AVX2 microbenchmark. "
+                "This probe neither confirms nor refutes it. Quote the byte reduction "
+                "and the top-10 overlap, not the upload wall clock as a codec result.",
+                "",
+            ]
+        )
     shared = payload["results"].get("shared")
     if shared:
         lines.extend(
@@ -652,15 +668,15 @@ def _markdown(payload: dict) -> str:
                 "",
             ]
         )
-    lines.extend(
-        [
-            "## Skipped, with reasons",
-            "",
-            f"- Cold storage: {payload['skipped']['cold_storage']}",
-            f"- Shard transfer: {payload['skipped']['shard_transfer']}",
-            "",
-        ]
-    )
+    labels = {
+        "cold_storage": "Cold storage",
+        "shard_transfer": "Shard transfer",
+        "turbo_codec": "Turbo codec",
+    }
+    lines.extend(["## Skipped, with reasons", ""])
+    for key, value in payload["skipped"].items():
+        lines.append(f"- {labels.get(key, key)}: {value}")
+    lines.append("")
     return "\n".join(lines)
 
 

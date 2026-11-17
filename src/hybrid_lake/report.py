@@ -611,15 +611,23 @@ def _qdrant_probes_note(probes: dict) -> str:
                 [
                     "### Turbo8 and Turbo16",
                     "",
-                    "20,000 x 1536. No HNSW build, so the upload wall clock is the encoding path. "
+                    "20,000 x 1536. No HNSW build. This is the full synchronous REST "
+                    "upsert path, not an isolated codec benchmark. The vectors are "
+                    "precomputed; the codec is a small fraction of the per-vector cost. "
                     "The float32 row is the control and the exact top-10 reference.",
                     "",
                     _table(
                         ["Version", "Datatype", "Upload us/vector", "Bytes/point", "Top-10 vs float32"],
                         rows,
                     ),
-                    "The release's 2x codec claim did not show end to end at this scale. "
-                    "The upload is transport-bound. The byte reduction is real. Do not quote a 2x upload speedup.",
+                    "This probe measures the full synchronous REST upsert path, not the codec. "
+                    "The vectors were precomputed, so no embedding happens during upload. "
+                    "Each batch still pays Python `.tolist()`, JSON serialization, HTTP, "
+                    "Qdrant's JSON parse, WAL, and segment work. The codec is a small "
+                    "fraction of the per-vector cost, so this table can neither confirm "
+                    "nor refute the 2x codec claim. The PR's 2x is a single-vector AVX2 "
+                    "microbenchmark. Quote the byte reduction and the top-10 overlap "
+                    "from this probe; do not quote the upload wall clock as a codec result.",
                 ]
             )
         )
@@ -651,6 +659,7 @@ def _qdrant_probes_note(probes: dict) -> str:
         labels = {
             "cold_storage": "Cold storage",
             "shard_transfer": "Shard transfer",
+            "turbo_codec": "Turbo codec",
         }
         text.append(
             "### Skipped\n\n"
