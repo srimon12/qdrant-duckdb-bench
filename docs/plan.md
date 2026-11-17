@@ -123,6 +123,14 @@ The order is the Qdrant tuning guide, not a preference:
 
 `k` and weights are selected on dev only. A weight pair is only valid for the `k` it was measured with.
 
+## DuckDB VSS and Qdrant 1.20.1 probes
+
+`duckdb_vss.py` adds two arms. `duckdb_vss` builds a DuckDB HNSW index on the MiniLM vector and queries with `array_cosine_distance` and a literal `LIMIT`. `duckdb_hybrid_rrf` runs the aligned FTS leg and the VSS leg in one SQL query, fuses them with RRF `k=2`, and returns ranking rows. The same 476 test queries and qrels judge both.
+
+`qdrant_bench.py` answers release claims, not FiQA quality. `--only pipnn` uses 100k x 768 synthetic vectors, one 100k-vector graph build, a high indexing threshold during upload, then a low threshold to force a fresh graph. The 1.20.1 no-PiPNN container on 6337 is the baseline. `--only turbo` uses 20k x 1536 with no HNSW build and compares `turbo16`/`turbo8` on 1.20.1 and 1.20.0. `--only shared` was stopped; the 30k x 6-vector, 1000-result shape is too expensive for this laptop demo.
+
+`make compare-up` starts the 1.20.0 sidecar and the 1.20.1 no-PiPNN sidecar. `make qdrant-probes` runs the probes and writes `results/fiqa/qdrant-1.20.1.json`, which the main report loads.
+
 ## Tenant probe
 
 `tenants.py` is separate from the main FiQA run. It assigns every FiQA document to the first matching keyword tenant (mortgage, tax, retirement, investing, credit, general), builds `hybrid_lake_fiqa_tenants` with the aligned text index and a `tenant` keyword index with `is_tenant=true`, and runs the same query twice. The retrieval filter is the tenant in both. The second query adds `params.idf.corpus` with the tenant filter.

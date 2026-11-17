@@ -20,6 +20,8 @@ make bench
 make fiqa
 make scaling
 make tenants
+make compare-up
+make qdrant-probes
 ```
 
 `make bench` and `make fiqa` expect Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333.
@@ -42,6 +44,8 @@ Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQ
 | `src/hybrid_lake/report.py` | Deterministic Markdown from `results/fiqa/run.json` |
 | `src/hybrid_lake/scaling.py` | DuckDB versus Qdrant text latency at 10k, 25k, and 57k documents |
 | `src/hybrid_lake/tenants.py` | Synthetic tenant split and `params.idf.corpus` measurement |
+| `src/hybrid_lake/duckdb_vss.py` | DuckDB VSS dense and FTS + VSS hybrid arms |
+| `src/hybrid_lake/qdrant_bench.py` | PiPNN, Turbo8/16, and shared-filter release probes |
 | `sql/create_fts.sql` | DuckDB FTS, aligned: no stemmer, no stopwords |
 | `sql/create_fts_default.sql` | DuckDB FTS defaults: Porter, English stopwords |
 | `sql/metrics.sql` | nDCG, recall, and MRR per arm, split, and query |
@@ -50,8 +54,8 @@ Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQ
 
 ## Versions pinned by the run
 
-DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.0` (commit `222b2e44ab1c3f17e8246396ead6558e45041df7`), FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2`.
+DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.1` (commit `95d89e51427f4217bf7b496e039ef0a069ebe342`), FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2`. The 1.20.0 sidecar uses commit `222b2e44ab1c3f17e8246396ead6558e45041df7` only for version deltas.
 
 ## What not to claim
 
-The fixture nDCG is not evidence. The FiQA latency is one laptop, one shard, one run, localhost HTTP. The Qdrant `word` tokenizer is approximated in Python for the token diff. The tenant experiment and the pgvector chapter are not in this repo yet.
+The fixture nDCG is not evidence. The FiQA latency is one laptop, one shard, one run, localhost HTTP. The Qdrant `word` tokenizer is approximated in Python for the token diff. The tenant experiment is synthetic. The PiPNN probe uses synthetic vectors and measures the graph build, not FiQA quality. The Turbo 2x codec claim did not show end to end at this scale, and the shared-filter batch probe was skipped because the release shape was too expensive for a laptop demo. The pgvector chapter is not in this repo yet.

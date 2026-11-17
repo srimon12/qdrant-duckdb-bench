@@ -72,6 +72,32 @@ The retrieval filter is the tenant in both arms. The only change is `params.idf.
 
 The result is small. Every tenant's 95% interval crosses zero. The direction flips by tenant. Do not claim that tenant-scoped statistics are a universal win or a universal loss. Claim that the switch changes the ranking and must be measured on the tenant's own data.
 
+## DuckDB VSS is an arm, not a replacement
+
+`duckdb_vss.py` builds one table with the text and the MiniLM vector, an FTS index on the text, and an HNSW index on the vector. The query uses `array_cosine_distance` with a literal `FLOAT[384]` and a literal `LIMIT`; the `<=>` operator and prepared vectors do not get the top-k HNSW pushdown on 2.0.0. The index is experimental, must fit in RAM, and persists behind `hnsw_enable_experimental_persistence`.
+
+The DuckDB-only hybrid is one SQL query with an FTS leg and a VSS leg, `row_number()` ranks, a `FULL OUTER JOIN`, and RRF `k=2`. The same 476 test queries and qrels judge it.
+
+## Qdrant 1.20.1 is the main version
+
+The main table uses `qdrant/qdrant:v1.20.1` commit `95d89e51427f4217bf7b496e039ef0a069ebe342`. The 1.20.0 sidecar on port 6336 exists only for the Turbo and shared-filter version deltas. The 1.20.1 no-PiPNN container on port 6337 is the PiPNN baseline, same image and same data, only the feature flag changes.
+
+## Dense collections use one segment and wait for indexing
+
+PiPNN is selected per segment when the segment has at least 30,000 non-deleted points. The first FiQA dense collections split 57k points into four segments, so PiPNN never triggered. The dense and hybrid collections now set `default_segment_number: 1` and `indexing_threshold: 0`, and `wait_indexed` polls until `indexed_vectors_count` reaches `points_count`. The text and sparse collections keep the default segment count; they have no HNSW graph.
+
+## The PiPNN probe is synthetic and build-only
+
+The probe uses 100,000 random Gaussian 768d vectors, not FiQA. It creates the collection with a high indexing threshold, uploads, waits for the merge, then drops the threshold to force a fresh 100k-vector graph build. That avoids healing an old graph. The graph build time is the measured claim. Recall@10 against exact is reported as a rough graph-quality check; random high-dimensional data has low absolute recall for both methods.
+
+## Turbo is a datatype, not a quantization config
+
+`turbo16` and `turbo8` are vector datatypes that replace the originals; `quantization_config.turbo.bits` is a different feature. The probe uses 20,000 x 1536, no HNSW build, and measures upload wall clock. The 2x SIMD encoding claim did not show end to end because HTTP and serialization dominate. The top-10 overlap against float32 is the quality check. Do not quote a 2x upload speedup.
+
+## Shared filters were skipped
+
+The release shape is 30,000 points, six named vectors, and 1,000 results per vector. Every batch parses 6,000 hits, and the probe was stopped. It is not a reasonable laptop demo. No shared-filter claim is made.
+
 ## The tenant probe is separate from the main run
 
 `tenants.py` builds its own collection and writes `results/fiqa/tenants.json`. It does not change the main FiQA rankings. The report reads the tenant section from the same `run.json` after `_publish` adds it. A rerun of `make fiqa` removes the tenant section from `run.json`, so rerun `make tenants` after a FiQA rerun if the post uses it.

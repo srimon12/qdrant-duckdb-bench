@@ -50,17 +50,62 @@ class QdrantStore:
         hnsw_ef_construct: int = 100,
         sparse_vectors: list[str] | None = None,
         shard_number: int = 1,
+        datatype: str | None = None,
+        default_segment_number: int | None = None,
+        indexing_threshold: int | None = None,
     ) -> float:
         started = time.perf_counter()
         self._delete_collection(name)
         body: dict = {"shard_number": shard_number}
         if dense_dim is not None:
-            body["vectors"] = {"dense": {"size": dense_dim, "distance": "Cosine"}}
+            vector: dict = {"size": dense_dim, "distance": "Cosine"}
+            if datatype:
+                vector["datatype"] = datatype
+            body["vectors"] = {"dense": vector}
             body["hnsw_config"] = {"m": hnsw_m, "ef_construct": hnsw_ef_construct}
         if sparse_vectors:
             body["sparse_vectors"] = {vector: {"modifier": "idf"} for vector in sparse_vectors}
+        optimizer: dict = {}
+        if default_segment_number is not None:
+            optimizer["default_segment_number"] = default_segment_number
+        if indexing_threshold is not None:
+            optimizer["indexing_threshold"] = indexing_threshold
+        if optimizer:
+            body["optimizers_config"] = optimizer
         self._json("PUT", f"/collections/{name}", body)
         return time.perf_counter() - started
+
+    def create_collection_raw(self, name: str, body: dict) -> float:
+        started = time.perf_counter()
+        self._delete_collection(name)
+        self._json("PUT", f"/collections/{name}", body)
+        return time.perf_counter() - started
+
+    def patch_collection(self, name: str, body: dict) -> float:
+        started = time.perf_counter()
+        self._json("PATCH", f"/collections/{name}", body, timeout=300)
+        return time.perf_counter() - started
+
+    def wait_segments(self, name: str, target: int = 1, timeout: float = 900.0) -> float:
+        started = time.perf_counter()
+        deadline = started + timeout
+        while time.perf_counter() < deadline:
+            result = self._json("GET", f"/collections/{name}").get("result", {})
+            if int(result.get("segments_count") or 0) == target:
+                return time.perf_counter() - started
+            time.sleep(0.25)
+        raise QdrantError(f"Collection {name} did not reach {target} segment(s)")
+
+    def query_batch(self, name: str, searches: list[dict]) -> tuple[list[dict], float]:
+        started = time.perf_counter()
+        body = self._json(
+            "POST",
+            f"/collections/{name}/points/query/batch",
+            {"searches": searches},
+            timeout=300,
+        )
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        return body.get("result", []), elapsed_ms
 
     def create_text_index(
         self,
@@ -96,10 +141,13 @@ class QdrantStore:
         *,
         is_tenant: bool = False,
     ) -> float:
-        started = time.perf_counter()
         schema: dict = {"type": "keyword"}
         if is_tenant:
             schema["is_tenant"] = True
+        return self.create_payload_index(name, field, schema)
+
+    def create_payload_index(self, name: str, field: str, schema: dict) -> float:
+        started = time.perf_counter()
         self._json(
             "PUT",
             f"/collections/{name}/index?wait=true",
@@ -135,12 +183,38 @@ class QdrantStore:
             time.sleep(0.25)
         raise QdrantError(f"Collection {name} did not reach green within {timeout:.0f}s")
 
+    def wait_indexed(
+        self,
+        name: str,
+        timeout: float = 900.0,
+        target: int | None = None,
+    ) -> float:
+        started = time.perf_counter()
+        deadline = started + timeout
+        points = 0
+        indexed = 0
+        while time.perf_counter() < deadline:
+            result = self._json("GET", f"/collections/{name}").get("result", {})
+            points = int(result.get("points_count") or 0)
+            indexed = int(result.get("indexed_vectors_count") or 0)
+            wanted = target or points
+            if wanted and indexed >= wanted:
+                return time.perf_counter() - started
+            time.sleep(0.25)
+        wanted = target or points
+        raise QdrantError(
+            f"Collection {name} indexed {indexed}/{wanted} vectors within {timeout:.0f}s"
+        )
+
     def delete_collection(self, name: str) -> None:
         self._delete_collection(name)
 
     def stats(self, name: str) -> dict:
         body = self._json("GET", f"/collections/{name}")
         return body.get("result", {})
+
+    def telemetry(self, details_level: int = 1) -> dict:
+        return self._json("GET", f"/telemetry?details_level={details_level}", timeout=120)
 
     def disk_bytes(self, name: str, container: str = "hybrid-lake-qdrant") -> int | None:
         path = f"/qdrant/storage/collections/{name}"

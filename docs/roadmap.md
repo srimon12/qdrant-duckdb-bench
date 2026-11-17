@@ -26,6 +26,20 @@ Exit met: the blog table is in `results/fiqa-report.md`; the draft is `blog/draf
 
 The old sparse arm was measured with three settings: server-default `avg_len=256`, measured `avg_len`, and aligned tokenization. Measured `avg_len` is the best keyword arm on FiQA at 0.2528. The 1.20 text index is simpler to operate, not a quality upgrade on this dataset.
 
+## v1.2.1. DuckDB VSS and Qdrant 1.20.1 build paths. Done 2026-11-17.
+
+DuckDB now has two more arms on the same FiQA test split. `duckdb_vss` is the experimental HNSW index with cosine distance. `duckdb_hybrid_rrf` runs FTS and VSS in one SQL query and fuses them with RRF `k=2`. The same MiniLM vectors are used, so the stack comparison isolates the engine.
+
+The quality is tied. DuckDB VSS scores 0.3617 against 0.3639 for Qdrant dense. DuckDB FTS + VSS scores 0.3726 against 0.3788 for the selected Qdrant fusion. The paired difference is -0.0062 nDCG, 95% CI [-0.0153, +0.0033], 72 wins, 120 losses, and 284 ties. The operational difference is p95 53.5 ms against 5.0 ms, and the DuckDB VSS index is experimental and must fit in RAM.
+
+Qdrant moved to `v1.20.1` commit `95d89e51427f4217bf7b496e039ef0a069ebe342`. The main table uses 1.20.1. A 1.20.0 sidecar on port 6336 exists only for version deltas.
+
+PiPNN is real. On a 100,000 x 768 graph build, one 100k-vector graph, three runs per method, the median graph build was 4.52 s with PiPNN and 57.24 s with HNSW on the same 1.20.1 image. That is 12.68x, close to the paper's 12.9x. The method comes from the DEBUG `Finish main graph ... with PiPNN` line and the telemetry flag.
+
+Turbo8 and Turbo16 are datatypes, not quantization. At 20,000 x 1536 with no HNSW build, the upload wall clock is transport-bound: 1.20.1 turbo16 781 us/vector against 1.20.0 775 us/vector, turbo8 727 against 748. The 2x codec claim did not show end to end. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8. The byte reduction is real.
+
+The shared-filter batch probe was stopped. The release shape is 30k points, six named vectors, and 1,000 results per vector; every batch parses 6,000 hits. It was too expensive for this laptop demo. No shared-filter claim is made. Cold storage and shard transfer are also skipped with reasons in `results/fiqa/qdrant-1.20.1.md`.
+
 ## v1.3. Tenants. Done 2026-10-23.
 
 Synthetic keyword tenants on FiQA: mortgage, tax, retirement, investing, credit, and general. Sizes run from 1,547 to 31,360 documents. The retrieval filter is the tenant in both arms. The only change is `params.idf.corpus`. A tenant keyword index with `is_tenant=true` is created before the points.

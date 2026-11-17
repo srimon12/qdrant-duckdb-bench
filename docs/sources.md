@@ -50,6 +50,12 @@ A Large submission needs reproducible code, not a feature tour, and it has to be
 - FastEmbed text embeddings and the default `BAAI/bge-small-en-v1.5`. The run uses `sentence-transformers/all-MiniLM-L6-v2` for CPU speed. https://qdrant.tech/documentation/fastembed/fastembed-quickstart/
 - Per-tenant scoring statistics, the `params.idf.corpus` shape, the empty-corpus fallback, and the `is_tenant` index. https://qdrant.tech/documentation/manage-data/multitenancy/#per-tenant-scoring-statistics
 - The tenant probe assigns tenants with a keyword taxonomy. It is not a customer workload. The queries are global FiQA queries whose positive qrels fall in the tenant; the qrels are restricted to the tenant.
+- Qdrant 1.20.1 release notes, including PiPNN, cold payload filters, shared batch filters, shard transfer pipelining, and Turbo8/16 encoding. https://github.com/qdrant/qdrant/releases/tag/v1.20.1
+- PiPNN paper. https://arxiv.org/abs/2602.21247
+- TurboQuant datatypes, not quantization: `float32`, `float16`, `turbo16`, `turbo8`, `turbo4`. https://qdrant.tech/documentation/manage-data/vectors/#turboquant-datatypes
+- Memory tiers and cold storage. https://qdrant.tech/documentation/ops-configuration/memory-tiers/
+- DuckDB 2.0 VSS: HNSW on `FLOAT[N]`, `array_cosine_distance`, literal vector and literal `LIMIT` for top-k pushdown, experimental persistence. https://duckdb.org/docs/2.0/core_extensions/vss.html
+- DuckDB 2.0 skills checkout used for the VSS, FTS, VARIANT, async I/O, Quack, and agent notes: https://github.com/srimon12/duckdb-2-skills
 - DuckDB FTS `match_bm25` defaults and the index knobs. https://duckdb.org/docs/2.0/core_extensions/full_text_search.html
 
 The `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its indexed terms. The aligned 50-document sample is an exact match on FiQA; that is evidence, not a proof for other languages or scripts.

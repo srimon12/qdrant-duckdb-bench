@@ -17,6 +17,7 @@ import numpy as np
 
 from hybrid_lake.corpus import Corpus, load, split_queries
 from hybrid_lake.dense import embed_texts
+from hybrid_lake import duckdb_vss
 from hybrid_lake.duck_arm import (
     CREATE_FTS,
     CREATE_FTS_DEFAULT,
@@ -181,7 +182,10 @@ def run(
         avgdl_default=avgdl_default,
         avgdl_aligned=avgdl_aligned,
     )
-    builds = [aligned_build, default_build, *qdrant_builds.values()]
+    _log("building DuckDB VSS collection")
+    vss_path = RESULTS / "duckdb_vss.duckdb"
+    vss_con, vss_build = duckdb_vss.build(vss_path, docs, doc_vectors)
+    builds = [aligned_build, default_build, vss_build, *qdrant_builds.values()]
 
     _log("running arms")
     judge = Judge(qrels)
@@ -189,6 +193,7 @@ def run(
         store,
         aligned_con,
         default_con,
+        vss_con,
         split_ids,
         {row["query_id"]: row for row in queries},
         query_vector,
@@ -197,6 +202,9 @@ def run(
         avgdl_aligned=avgdl_aligned,
     )
     rankings = assign_ranks(rankings)
+    stack_comparison = _stack_comparison(rankings, judge)
+    vss_con.close()
+    duckdb_vss.finalize(vss_build, vss_path)
 
     _log("scoring in DuckDB")
     write_rankings(aligned_con, rankings)
@@ -242,11 +250,20 @@ def run(
         "builds": builds,
         "arms": arm_stats,
         "fusion": fusion,
+        "stack_comparison": stack_comparison,
         "score_scale": _score_scale(rankings),
         "token_diff": token_diff,
         "timing": {"total_seconds": time.perf_counter() - started},
         "caveats": _caveats(),
     }
+    for key, filename in (
+        ("scaling", "scaling.json"),
+        ("tenants", "tenants.json"),
+        ("qdrant_probes", "qdrant-1.20.1.json"),
+    ):
+        path = RESULTS / filename
+        if path.exists():
+            payload[key] = json.loads(path.read_text())
     payload["report_path"] = str(_write_report(payload))
     (RESULTS / "run.json").write_text(json.dumps(payload, indent=2) + "\n")
     _log(f"wrote {payload['report_path']} in {payload['timing']['total_seconds']:.1f}s")
@@ -464,18 +481,22 @@ def _timed_collection(
     sparse_options: dict | None = None,
 ) -> dict:
     started = time.perf_counter()
+    dense_optimizer = dense_dim == DENSE["dim"]
     create_seconds = store.create_collection(
         collection,
         dense_dim=dense_dim,
         hnsw_m=hnsw_m or 0,
         hnsw_ef_construct=DENSE["hnsw_ef_construct"],
         sparse_vectors=sparse_vectors,
+        default_segment_number=1 if dense_optimizer else None,
+        indexing_threshold=100 if dense_optimizer else None,
     )
     index_seconds = (
         store.create_text_index(collection, text_profile) if text_profile else 0.0
     )
     upsert_seconds = store.upsert(collection, list(points))
     green_seconds = store.wait_green(collection)
+    indexed_seconds = store.wait_indexed(collection) if dense_optimizer else 0.0
     stats = store.stats(collection)
     disk = store.disk_bytes(collection)
     source = "docker_du" if disk is not None else "snapshot"
@@ -491,6 +512,7 @@ def _timed_collection(
         "index_seconds": index_seconds,
         "upsert_seconds": upsert_seconds,
         "green_seconds": green_seconds,
+        "indexed_seconds": indexed_seconds,
         "bytes_total": disk,
         "bytes_per_point": (disk / points_count) if disk is not None and points_count else None,
         "bytes_source": source if disk is not None else None,
@@ -549,6 +571,7 @@ def _run_arms(
     store: QdrantStore,
     aligned_con,
     default_con,
+    vss_con,
     split_ids: dict[str, list[str]],
     query_by_id: dict[str, dict],
     query_vector: dict[str, np.ndarray],
@@ -576,6 +599,38 @@ def _run_arms(
             rankings.extend(
                 _duckdb_rows(con, arm, split, _pairs(split_ids[split], query_by_id))
             )
+
+    configs["duckdb_vss"] = {
+        "kind": "duckdb_vss",
+        "collection": "duckdb_vss",
+        "metric": "cosine",
+        "M": DENSE["hnsw_m"],
+        "ef_construction": DENSE["hnsw_ef_construct"],
+        "ef_search": DENSE["hnsw_ef"],
+    }
+    configs["duckdb_hybrid_rrf"] = {
+        "kind": "duckdb_hybrid_rrf",
+        "collection": "duckdb_vss",
+        "prefetch": FUSION["prefetch_limit"],
+        "rrf_k": FUSION["rrf_default_k"],
+    }
+    for split in ("dev", "test"):
+        pairs = _pairs(split_ids[split], query_by_id)
+        rankings.extend(
+            duckdb_vss.search_dense(
+                vss_con, pairs, query_vector, split=split, limit=CUTOFF
+            )
+        )
+        rankings.extend(
+            duckdb_vss.search_hybrid(
+                vss_con,
+                pairs,
+                query_vector,
+                split=split,
+                limit=FUSION_DEPTH,
+                prefetch=FUSION["prefetch_limit"],
+            )
+        )
 
     singles = [
         ("qdrant_text", "text", COLLECTIONS["fiqa_text"], None),
@@ -1029,6 +1084,34 @@ def _comparison(rankings: list[dict], judge: Judge) -> dict:
     }
 
 
+def _stack_comparison(rankings: list[dict], judge: Judge) -> dict:
+    arms = {
+        "duckdb_vss": judge.ndcg(rankings, "duckdb_vss", "test"),
+        "duckdb_hybrid_rrf": judge.ndcg(rankings, "duckdb_hybrid_rrf", "test"),
+        "qdrant_dense": judge.ndcg(rankings, "qdrant_dense", "test"),
+        "qdrant_hybrid_selected": judge.ndcg(rankings, "qdrant_hybrid_selected", "test"),
+    }
+    duckdb_best = max(
+        ("duckdb_vss", "duckdb_hybrid_rrf"),
+        key=lambda name: arms[name] or -1.0,
+    )
+    qdrant_best = max(
+        ("qdrant_dense", "qdrant_hybrid_selected"),
+        key=lambda name: arms[name] or -1.0,
+    )
+    return {
+        "arms": arms,
+        "duckdb_best": duckdb_best,
+        "qdrant_best": qdrant_best,
+        "bootstrap": paired_bootstrap(
+            judge.per_query(rankings, duckdb_best, "test"),
+            judge.per_query(rankings, qdrant_best, "test"),
+            samples=FUSION["bootstrap_samples"],
+            seed=FUSION["bootstrap_seed"],
+        ),
+    }
+
+
 def _check_metrics(metrics: list[dict], rankings: list[dict], qrels: list[dict]) -> None:
     grades: dict[str, dict[str, float]] = {}
     for row in qrels:
@@ -1174,23 +1257,26 @@ def _write_parquet_tables(arm_stats: list[dict], builds: list[dict]) -> None:
             collection VARCHAR, kind VARCHAR, points INTEGER,
             build_seconds DOUBLE, load_seconds DOUBLE, fts_seconds DOUBLE,
             create_seconds DOUBLE, index_seconds DOUBLE, upsert_seconds DOUBLE,
-            green_seconds DOUBLE, bytes_total BIGINT, bytes_per_point DOUBLE,
+            green_seconds DOUBLE, indexed_seconds DOUBLE, bytes_total BIGINT, bytes_per_point DOUBLE,
             bytes_source VARCHAR, text_profile VARCHAR, dense_model VARCHAR,
-            dim INTEGER, hnsw_m INTEGER, segments INTEGER, sparse_options VARCHAR
+            dim INTEGER, hnsw_m INTEGER, segments INTEGER, sparse_options VARCHAR,
+            hnsw_seconds DOUBLE, ef_construction INTEGER, ef_search INTEGER, metric VARCHAR
         )
         """
     )
     con.executemany(
-        "INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO builds VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
             (
                 row.get("collection"), row.get("kind"), row.get("points"),
                 row.get("build_seconds"), row.get("load_seconds"), row.get("fts_seconds"),
                 row.get("create_seconds"), row.get("index_seconds"), row.get("upsert_seconds"),
-                row.get("green_seconds"), row.get("bytes_total"), row.get("bytes_per_point"),
+                row.get("green_seconds"), row.get("indexed_seconds"), row.get("bytes_total"), row.get("bytes_per_point"),
                 row.get("bytes_source"), row.get("text_profile"), row.get("dense_model"),
                 row.get("dim"), row.get("hnsw_m"), row.get("segments"),
                 json.dumps(row.get("sparse_options"), sort_keys=True) if row.get("sparse_options") else None,
+                row.get("hnsw_seconds"), row.get("ef_construction"), row.get("ef_search"),
+                row.get("metric"),
             )
             for row in builds
         ],

@@ -19,28 +19,49 @@ One pipeline, one corpus, one judge. DuckDB holds the documents, the qrels, and 
 | Machine | macOS-26.5-arm64-arm-64bit-Mach-O / arm64 / 8 CPUs |
 | Python | 3.14.3 |
 | DuckDB | 2.0.0 (CLI v2.0.0 (Cyanoptera) d54cbbe3df) |
-| Qdrant | 1.20.0 (qdrant/qdrant:v1.20.0) |
-| Generated | 2026-10-22T19:39:20.251385+00:00 |
+| Qdrant | 1.20.1 (qdrant/qdrant:v1.20.1) |
+| Generated | 2026-11-17T10:29:55.918616+00:00 |
 
 The fixture pipeline is still the smoke test. `make bench` runs it. It is not a leaderboard and its nDCG is not quoted here.
 
 ## Main table, held-out test split
 
-nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the on-disk collection divided by points. It includes payload text and segment overhead.
+nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. It includes payload text and index overhead.
 
 | Arm | nDCG@10 | 95% CI | Recall@10 | MRR@10 | p50 | p95 | Build | Bytes/point |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| DuckDB FTS, aligned | 0.2406 | 0.2117 to 0.2665 | 0.2956 | 0.3050 | 34.93 ms | 51.31 ms | 1.6 s | 1.8 KB |
-| DuckDB FTS, defaults | 0.2477 | 0.2189 to 0.2743 | 0.2993 | 0.3112 | 16.19 ms | 18.33 ms | 3.1 s | 1.6 KB |
-| Qdrant text BM25 | 0.2406 | 0.2117 to 0.2666 | 0.2956 | 0.3050 | 2.37 ms | 4.48 ms | 4.2 s | 2.4 KB |
-| Qdrant sparse BM25, avg_len 256 | 0.2513 | 0.2204 to 0.2781 | 0.2999 | 0.3169 | 2.15 ms | 4.48 ms | 5.3 s | 2.5 KB |
-| Qdrant sparse BM25, measured avg_len | 0.2528 | 0.2238 to 0.2812 | 0.3140 | 0.3098 | 2.15 ms | 4.72 ms | 5.5 s | 2.5 KB |
-| Qdrant sparse BM25, aligned | 0.2407 | 0.2118 to 0.2666 | 0.2956 | 0.3052 | 2.22 ms | 4.23 ms | 5.2 s | 5.4 KB |
-| Qdrant dense, MiniLM | 0.3665 | 0.3341 to 0.3962 | 0.4279 | 0.4477 | 3.33 ms | 5.94 ms | 16.5 s | 8.9 KB |
-| Dense + text, RRF k=2 | 0.3713 | 0.3383 to 0.4011 | 0.4431 | 0.4513 | 5.33 ms | 7.44 ms | 23.0 s | 12.6 KB |
-| Dense + text, DBSF | 0.3794 | 0.3470 to 0.4083 | 0.4494 | 0.4607 | 5.17 ms | 7.27 ms | 23.0 s | 12.6 KB |
-| Selected fusion | 0.3777 | 0.3443 to 0.4068 | 0.4508 | 0.4526 | 5.34 ms | 8.24 ms | 23.0 s | 12.6 KB |
-| Dense + sparse, RRF k=2 | 0.3747 | 0.3415 to 0.4042 | 0.4388 | 0.4472 | 5.35 ms | 7.71 ms | 23.0 s | 12.6 KB |
+| DuckDB FTS, aligned | 0.2406 | 0.2117 to 0.2665 | 0.2956 | 0.3050 | 31.32 ms | 42.99 ms | 1.5 s | 1.8 KB |
+| DuckDB FTS, defaults | 0.2477 | 0.2189 to 0.2743 | 0.2993 | 0.3112 | 15.85 ms | 17.24 ms | 3.1 s | 1.6 KB |
+| DuckDB VSS, HNSW | 0.3617 | 0.3297 to 0.3915 | 0.4240 | 0.4426 | 4.09 ms | 6.29 ms | 33.6 s | 4.0 KB |
+| DuckDB FTS + VSS, RRF | 0.3726 | 0.3392 to 0.4018 | 0.4449 | 0.4522 | 40.93 ms | 53.46 ms | 33.6 s | 4.0 KB |
+| Qdrant text BM25 | 0.2406 | 0.2117 to 0.2666 | 0.2956 | 0.3050 | 1.20 ms | 1.69 ms | 3.5 s | 2.4 KB |
+| Qdrant sparse BM25, avg_len 256 | 0.2513 | 0.2204 to 0.2781 | 0.2999 | 0.3169 | 1.01 ms | 1.13 ms | 4.6 s | 2.0 KB |
+| Qdrant sparse BM25, measured avg_len | 0.2528 | 0.2238 to 0.2812 | 0.3140 | 0.3098 | 0.97 ms | 1.10 ms | 4.7 s | 2.0 KB |
+| Qdrant sparse BM25, aligned | 0.2407 | 0.2118 to 0.2666 | 0.2956 | 0.3052 | 1.09 ms | 1.28 ms | 4.6 s | 3.1 KB |
+| Qdrant dense, MiniLM | 0.3639 | 0.3319 to 0.3927 | 0.4272 | 0.4435 | 1.84 ms | 2.73 ms | 16.7 s | 3.3 KB |
+| Dense + text, RRF k=2 | 0.3733 | 0.3398 to 0.4022 | 0.4452 | 0.4532 | 4.24 ms | 4.95 ms | 32.3 s | 4.4 KB |
+| Dense + text, DBSF | 0.3806 | 0.3484 to 0.4099 | 0.4498 | 0.4623 | 4.45 ms | 5.29 ms | 32.3 s | 4.4 KB |
+| Selected fusion | 0.3788 | 0.3468 to 0.4074 | 0.4533 | 0.4534 | 4.18 ms | 4.95 ms | 32.3 s | 4.4 KB |
+| Dense + sparse, RRF k=2 | 0.3769 | 0.3432 to 0.4068 | 0.4409 | 0.4502 | 4.44 ms | 5.35 ms | 32.3 s | 4.4 KB |
+
+## The whole stack in SQL
+
+The same MiniLM vectors and the same aligned keyword profile, with the retrieval engine as the only variable.
+
+
+
+| Stack | nDCG@10 | p95 | Build | Bytes/point |
+| --- | --- | --- | --- | --- |
+| DuckDB VSS, HNSW | 0.3617 | 6.29 ms | 33.6 s | 4.0 KB |
+| DuckDB FTS + VSS, RRF | 0.3726 | 53.46 ms | 33.6 s | 4.0 KB |
+| Qdrant dense, MiniLM | 0.3639 | 2.73 ms | 16.7 s | 3.3 KB |
+| Selected fusion | 0.3788 | 4.95 ms | 32.3 s | 4.4 KB |
+
+The paired difference between the best DuckDB stack and the best Qdrant stack is -0.0062 nDCG, 95% CI [-0.0153, +0.0033], with 72 wins, 120 losses, and 284 ties over 476 queries.
+
+The interval crosses zero. The quality difference is not separated on this split. The choice is operational.
+
+DuckDB VSS is experimental, must fit its index in RAM, and persists the index behind `hnsw_enable_experimental_persistence`. The bytes column is the DuckDB file against the Qdrant snapshot. They are not the same object.
 
 ## Fusion selection, dev split only
 
@@ -51,8 +72,8 @@ The order follows the Qdrant tuning guide. Compare each leg alone, compare defau
 | k=1 | 172 | 0.3603 | 0.4772 | 0.4181 |
 | k=2 | 172 | 0.3590 | 0.4762 | 0.4142 |
 | k=5 * | 172 | 0.3748 | 0.4878 | 0.4371 |
-| k=20 | 172 | 0.3710 | 0.4771 | 0.4315 |
-| k=61 | 172 | 0.3494 | 0.4351 | 0.4100 |
+| k=20 | 172 | 0.3702 | 0.4751 | 0.4309 |
+| k=61 | 172 | 0.3490 | 0.4351 | 0.4092 |
 
 | Weights, dense : text | Setting | nDCG@10 | Recall@10 | MRR@10 |
 | --- | --- | --- | --- | --- |
@@ -60,16 +81,16 @@ The order follows the Qdrant tuning guide. Compare each leg alone, compare defau
 | 1 : 2 | k=5 | 0.3602 | 0.4705 | 0.4185 |
 | 2 : 1 * | k=5 | 0.3832 | 0.4868 | 0.4419 |
 | 1 : 3 | k=5 | 0.3466 | 0.4269 | 0.4159 |
-| 3 : 1 | k=5 | 0.3821 | 0.4913 | 0.4370 |
-| 1 : 0.5 | k=5 | 0.3822 | 0.4759 | 0.4553 |
+| 3 : 1 | k=5 | 0.3800 | 0.4913 | 0.4341 |
+| 1 : 0.5 | k=5 | 0.3830 | 0.4779 | 0.4553 |
 | 0.5 : 1 | k=5 | 0.3417 | 0.4342 | 0.4006 |
-| DBSF | no k | 0.3606 | 0.4641 | 0.4146 |
+| DBSF | no k | 0.3581 | 0.4641 | 0.4111 |
 
 Selected. RRF at k=5 with weights 2 : 1, chosen on dev.
 
-On test, the selected fusion scored 0.3777 nDCG@10. The best single Qdrant leg was `qdrant_dense` at 0.3665.
+On test, the selected fusion scored 0.3788 nDCG@10. The best single Qdrant leg was `qdrant_dense` at 0.3639.
 
-The paired gain was +0.0112 nDCG, 95% CI [-0.0062, +0.0284], with 110 wins, 135 losses, and 231 ties over 476 queries.
+The paired gain was +0.0149 nDCG, 95% CI [-0.0030, +0.0331], with 112 wins, 135 losses, and 229 ties over 476 queries.
 
 The interval crosses zero. Treat the gain as inconclusive on this split.
 
@@ -81,11 +102,13 @@ All three engines call their ranker BM25. Their default text processing does not
 | --- | --- | --- |
 | DuckDB FTS, aligned | no stemmer, no stopwords, digits kept | 0.2406 |
 | DuckDB FTS, defaults | Porter stemmer, English stopwords, digits dropped | 0.2477 |
+| DuckDB VSS, HNSW | MiniLM embeddings, cosine HNSW | 0.3617 |
+| DuckDB FTS + VSS, RRF | aligned FTS + MiniLM HNSW, RRF k=2 | 0.3726 |
 | Qdrant text BM25 | word tokenizer, lowercase, ASCII fold, no stemmer | 0.2406 |
 | Qdrant sparse BM25, avg_len 256 | English stemmer and stopwords, avg_len 256 | 0.2513 |
 | Qdrant sparse BM25, measured avg_len | English stemmer and stopwords, measured avg_len | 0.2528 |
 | Qdrant sparse BM25, aligned | no stemmer, no stopwords, ASCII fold, measured avg_len | 0.2407 |
-| Qdrant dense, MiniLM | local MiniLM embeddings | 0.3665 |
+| Qdrant dense, MiniLM | local MiniLM embeddings | 0.3639 |
 
 A 50-document sample (seed 42) compared DuckDB's indexed terms with a Python approximation of Qdrant's `word` tokenizer.
 
@@ -112,15 +135,15 @@ One fixed set of 100 test queries, same machine, text arms only.
 
 | Documents | DuckDB build | DuckDB p95 | Qdrant build | Qdrant p95 |
 | --- | --- | --- | --- | --- |
-| 10,000 | 0.3 s | 16.39 ms | 1.0 s | 4.97 ms |
-| 25,000 | 0.8 s | 26.84 ms | 1.8 s | 4.90 ms |
-| 57,638 | 1.6 s | 49.98 ms | 4.2 s | 5.20 ms |
+| 10,000 | 0.3 s | 16.13 ms | 0.6 s | 1.23 ms |
+| 25,000 | 0.8 s | 25.68 ms | 1.4 s | 1.46 ms |
+| 57,638 | 1.5 s | 44.00 ms | 3.5 s | 2.07 ms |
 
 
 
-DuckDB p95 moved from 16.39 ms at 10,000 documents to 49.98 ms at 57,638. Qdrant stayed between 4.90 ms and 5.20 ms.
+DuckDB p95 moved from 16.13 ms at 10,000 documents to 44.00 ms at 57,638. Qdrant stayed between 1.23 ms and 2.07 ms.
 
-The last point is 49.98 ms, within 5% of the 50 ms budget. A 50 ms budget stops being comfortable at this corpus size on this machine.
+On this machine, DuckDB did not approach a 50 ms p95 in the measured range. Do not quote a crossover that was not measured.
 
 ## Per-tenant statistics
 
@@ -145,15 +168,64 @@ No tenant interval excludes zero. On this split, the statistics switch changed t
 
 The direction flips by tenant. Global IDF helped the mortgage tenant and hurt the retirement tenant. That is the reason to measure a shared collection rather than assume the switch is a win or a loss.
 
+## Qdrant 1.20.1 build paths
+
+### PiPNN
+
+
+
+100,000 x 768, a 100k-vector graph build, 3 runs per method. Runtime flags: {'pipnn_on': True, 'pipnn_off': False}.
+
+
+
+| Build | Median graph build | Method | Recall@10 | Bytes/point |
+| --- | --- | --- | --- | --- |
+| PiPNN on | 4.5 s | PiPNN | 12.0% | 7.6 KB |
+| PiPNN off | 57.2 s | HNSW | 10.6% | 7.0 KB |
+
+The graph build was 12.68x faster with PiPNN. The log names the method, and the flag is visible in telemetry. Recall is low in absolute terms because the vectors are random Gaussian; treat it as a relative graph-quality check.
+
+### Turbo8 and Turbo16
+
+
+
+20,000 x 1536. No HNSW build, so the upload wall clock is the encoding path. The float32 row is the control and the exact top-10 reference.
+
+
+
+| Version | Datatype | Upload us/vector | Bytes/point | Top-10 vs float32 |
+| --- | --- | --- | --- | --- |
+| 1.20.1 | float32 | 721.0 | 12.2 KB | 100.0% |
+| 1.20.1 | turbo16 | 781.0 | 6.9 KB | 100.0% |
+| 1.20.1 | turbo8 | 727.1 | 6.1 KB | 98.0% |
+| 1.20.0 | float32 | 728.8 | 10.6 KB | 100.0% |
+| 1.20.0 | turbo16 | 775.1 | 6.9 KB | 100.0% |
+| 1.20.0 | turbo8 | 747.5 | 4.6 KB | 98.0% |
+
+The release's 2x codec claim did not show end to end at this scale. The upload is transport-bound. The byte reduction is real. Do not quote a 2x upload speedup.
+
+### Shared filter batch
+
+Not measured. The release's 30k x 6-vector, 1000-result shape was too expensive for this laptop demo and was stopped. No shared-filter claim.
+
+### Skipped
+
+- **Cold storage**: Not measured. Local disk latency is microseconds. The 2 ms storage latency behind the release claim cannot be reproduced honestly on this machine, so a local cold-cache speedup would mislead.
+- **Shard transfer**: Not measured. A single node has no peer. The published 1.6x to 3.8x is at 0.2 ms to 5 ms RTT, and a loopback replicate does not enter that regime.
+
 ## What the numbers support
 
-At 57,638 documents on this machine, DuckDB FTS scored 0.2406 nDCG@10 at a p95 of 51.31 ms. Qdrant text BM25 scored 0.2406 at a p95 of 4.48 ms.
+At 57,638 documents on this machine, DuckDB FTS scored 0.2406 nDCG@10 at a p95 of 42.99 ms. Qdrant text BM25 scored 0.2406 at a p95 of 1.69 ms.
 
-The dense leg scored 0.3665 at a p95 of 5.94 ms.
+DuckDB VSS scored 0.3617 at a p95 of 6.29 ms.
 
-The selected fusion scored 0.3777 at a p95 of 8.24 ms.
+The DuckDB-only FTS + VSS hybrid scored 0.3726 at a p95 of 53.46 ms.
 
-Fusion's best single competitor was `qdrant_dense` at 0.3665.
+The Qdrant dense leg scored 0.3639 at a p95 of 2.73 ms.
+
+The selected Qdrant fusion scored 0.3788 at a p95 of 4.95 ms.
+
+Fusion's best single competitor was `qdrant_dense` at 0.3639.
 
 One tenant, ordinary SQL filters, and a p95 budget above the DuckDB number do not justify a second process on this evidence. Dense fusion, payload filters at scale, per-tenant statistics, or an index that has to stay up while the lake reloads do justify reading the Qdrant rows.
 

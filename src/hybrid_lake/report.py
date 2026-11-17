@@ -13,6 +13,8 @@ from pathlib import Path
 MAIN_ARMS = [
     ("duckdb_fts_aligned", "DuckDB FTS, aligned"),
     ("duckdb_fts_default", "DuckDB FTS, defaults"),
+    ("duckdb_vss", "DuckDB VSS, HNSW"),
+    ("duckdb_hybrid_rrf", "DuckDB FTS + VSS, RRF"),
     ("qdrant_text", "Qdrant text BM25"),
     ("qdrant_sparse_default_256", "Qdrant sparse BM25, avg_len 256"),
     ("qdrant_sparse_avg", "Qdrant sparse BM25, measured avg_len"),
@@ -27,6 +29,8 @@ MAIN_ARMS = [
 PROCESSING = {
     "duckdb_fts_aligned": "no stemmer, no stopwords, digits kept",
     "duckdb_fts_default": "Porter stemmer, English stopwords, digits dropped",
+    "duckdb_vss": "MiniLM embeddings, cosine HNSW",
+    "duckdb_hybrid_rrf": "aligned FTS + MiniLM HNSW, RRF k=2",
     "qdrant_text": "word tokenizer, lowercase, ASCII fold, no stemmer",
     "qdrant_sparse_default_256": "English stemmer and stopwords, avg_len 256",
     "qdrant_sparse_avg": "English stemmer and stopwords, measured avg_len",
@@ -87,10 +91,24 @@ def render(payload: dict) -> str:
             "",
             "## Main table, held-out test split",
             "",
-            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the on-disk collection divided by points. It includes payload text and segment overhead.",
+            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. It includes payload text and index overhead.",
             "",
             _main_table(arms, builds),
             "",
+        ]
+    )
+    stack = payload.get("stack_comparison")
+    if stack:
+        lines.extend(
+            [
+                "## The whole stack in SQL",
+                "",
+                _stack_note(stack, arms),
+                "",
+            ]
+        )
+    lines.extend(
+        [
             "## Fusion selection, dev split only",
             "",
             "The order follows the Qdrant tuning guide. Compare each leg alone, compare default RRF at k=2 with DBSF, settle k, then sweep weights at that k. The selected configuration is the only one run on test.",
@@ -134,6 +152,16 @@ def render(payload: dict) -> str:
                 "## Per-tenant statistics",
                 "",
                 _tenants_note(tenants),
+                "",
+            ]
+        )
+    probes = payload.get("qdrant_probes")
+    if probes:
+        lines.extend(
+            [
+                "## Qdrant 1.20.1 build paths",
+                "",
+                _qdrant_probes_note(probes),
                 "",
             ]
         )
@@ -188,6 +216,55 @@ def _main_table(arms: dict, builds: dict) -> str:
         ["Arm", "nDCG@10", "95% CI", "Recall@10", "MRR@10", "p50", "p95", "Build", "Bytes/point"],
         rows,
     )
+
+
+def _stack_note(stack: dict, arms: dict) -> str:
+    labels = dict(MAIN_ARMS)
+    rows = []
+    for name in (
+        "duckdb_vss",
+        "duckdb_hybrid_rrf",
+        "qdrant_dense",
+        "qdrant_hybrid_selected",
+    ):
+        row = arms.get((name, "test"))
+        if row is None:
+            continue
+        rows.append(
+            [
+                labels.get(name, name),
+                _num(row["ndcg"]),
+                _ms(row["p95_ms"]),
+                _seconds(row["build_seconds"]),
+                _bytes(row["bytes_per_point"]),
+            ]
+        )
+    bootstrap = stack.get("bootstrap") or {}
+    text = [
+        "The same MiniLM vectors and the same aligned keyword profile, with the retrieval engine as the only variable.",
+        "",
+        _table(["Stack", "nDCG@10", "p95", "Build", "Bytes/point"], rows),
+    ]
+    if bootstrap:
+        text.append(
+            f"The paired difference between the best DuckDB stack and the best Qdrant stack is "
+            f"{bootstrap['mean']:+.4f} nDCG, 95% CI "
+            f"[{bootstrap['low']:+.4f}, {bootstrap['high']:+.4f}], with "
+            f"{bootstrap['wins']} wins, {bootstrap['losses']} losses, and "
+            f"{bootstrap['ties']} ties over {bootstrap['n']} queries."
+        )
+        if bootstrap["low"] > 0:
+            text.append("The interval is above zero. The DuckDB stack scored higher on this split.")
+        elif bootstrap["high"] < 0:
+            text.append("The interval is below zero. The Qdrant stack scored higher on this split.")
+        else:
+            text.append(
+                "The interval crosses zero. The quality difference is not separated on this split. The choice is operational."
+            )
+    text.append(
+        "DuckDB VSS is experimental, must fit its index in RAM, and persists the index behind `hnsw_enable_experimental_persistence`. The bytes column is the DuckDB file against the Qdrant snapshot. They are not the same object."
+    )
+    return "\n\n".join(text)
 
 
 def _k_table(fusion: dict) -> str:
@@ -449,6 +526,150 @@ def _tenants_note(tenants: dict) -> str:
     return "\n\n".join(text)
 
 
+def _qdrant_probes_note(probes: dict) -> str:
+    results = probes.get("results", {})
+    text: list[str] = []
+    pipnn = results.get("pipnn")
+    if pipnn:
+        on = [row["graph_seconds"] for row in pipnn["rows"] if row["arm"] == "pipnn_on"]
+        off = [row["graph_seconds"] for row in pipnn["rows"] if row["arm"] == "pipnn_off"]
+        on_method = next(
+            (
+                row["method"]
+                for row in pipnn["rows"]
+                if row["arm"] == "pipnn_on" and row.get("method")
+            ),
+            "n/a",
+        )
+        lines = [
+            "### PiPNN",
+            "",
+            f"100,000 x 768, a 100k-vector graph build, {len(on)} runs per method. "
+            f"Runtime flags: {pipnn.get('flags')}.",
+            "",
+            _table(
+                ["Build", "Median graph build", "Method", "Recall@10", "Bytes/point"],
+                [
+                    [
+                        "PiPNN on",
+                        _seconds(_median(on)),
+                        on_method,
+                        _pct(_median([row["recall_at_10"] for row in pipnn["rows"] if row["arm"] == "pipnn_on"])),
+                        _bytes(_median([row["bytes_per_point"] for row in pipnn["rows"] if row["arm"] == "pipnn_on"])),
+                    ],
+                    [
+                        "PiPNN off",
+                        _seconds(_median(off)),
+                        "HNSW",
+                        _pct(_median([row["recall_at_10"] for row in pipnn["rows"] if row["arm"] == "pipnn_off"])),
+                        _bytes(_median([row["bytes_per_point"] for row in pipnn["rows"] if row["arm"] == "pipnn_off"])),
+                    ],
+                ],
+            ),
+        ]
+        if on and off:
+            lines.append(
+                f"The graph build was {_median(off) / _median(on):.2f}x faster with PiPNN. "
+                "The log names the method, and the flag is visible in telemetry. "
+                "Recall is low in absolute terms because the vectors are random Gaussian; "
+                "treat it as a relative graph-quality check."
+            )
+        text.append("\n\n".join(lines))
+    turbo = results.get("turbo")
+    if turbo:
+        rows = []
+        for version in ("1.20.1", "1.20.0"):
+            for datatype in ("float32", "turbo16", "turbo8"):
+                found = [
+                    row
+                    for row in turbo["rows"]
+                    if row["version"] == version and row["datatype"] == datatype
+                ]
+                if not found:
+                    continue
+                rows.append(
+                    [
+                        version,
+                        datatype,
+                        f"{_median([row['upload_us_per_vector'] for row in found]):.1f}",
+                        _bytes(_median([row["bytes_per_point"] for row in found])),
+                        _pct(
+                            _median(
+                                [
+                                    row["top10_overlap_float32"]
+                                    for row in found
+                                    if row["top10_overlap_float32"] is not None
+                                ]
+                            )
+                        )
+                        if any(row["top10_overlap_float32"] is not None for row in found)
+                        else "n/a",
+                    ]
+                )
+        text.append(
+            "\n\n".join(
+                [
+                    "### Turbo8 and Turbo16",
+                    "",
+                    "20,000 x 1536. No HNSW build, so the upload wall clock is the encoding path. "
+                    "The float32 row is the control and the exact top-10 reference.",
+                    "",
+                    _table(
+                        ["Version", "Datatype", "Upload us/vector", "Bytes/point", "Top-10 vs float32"],
+                        rows,
+                    ),
+                    "The release's 2x codec claim did not show end to end at this scale. "
+                    "The upload is transport-bound. The byte reduction is real. Do not quote a 2x upload speedup.",
+                ]
+            )
+        )
+    if "shared" in results:
+        shared_rows = []
+        for row in results["shared"]["rows"]:
+            for name in ("flat", "nested", "several"):
+                found = row["filters"][name]
+                shared_rows.append(
+                    [row["version"], name, _ms(found["p50_ms"]), _ms(found["p95_ms"])]
+                )
+        text.append(
+            "\n\n".join(
+                [
+                    "### Shared filter batch",
+                    "",
+                    _table(["Version", "Filter", "p50", "p95"], shared_rows),
+                ]
+            )
+        )
+    else:
+        text.append(
+            "### Shared filter batch\n\nNot measured. The release's 30k x 6-vector, "
+            "1000-result shape was too expensive for this laptop demo and was stopped. "
+            "No shared-filter claim."
+        )
+    skipped = probes.get("skipped") or {}
+    if skipped:
+        labels = {
+            "cold_storage": "Cold storage",
+            "shard_transfer": "Shard transfer",
+        }
+        text.append(
+            "### Skipped\n\n"
+            + "\n".join(
+                f"- **{labels.get(key, key)}**: {value}"
+                for key, value in skipped.items()
+            )
+        )
+    return "\n\n".join(text)
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
 def _decision(payload: dict, arms: dict) -> str:
     duck = arms.get(("duckdb_fts_aligned", "test"))
     text = arms.get(("qdrant_text", "test"))
@@ -460,13 +681,23 @@ def _decision(payload: dict, arms: dict) -> str:
     lines = [
         f"At {_int(payload['meta']['counts']['docs'])} documents on this machine, DuckDB FTS scored {_num(duck['ndcg'])} nDCG@10 at a p95 of {_ms(duck['p95_ms'])}. Qdrant text BM25 scored {_num(text['ndcg'])} at a p95 of {_ms(text['p95_ms'])}.",
     ]
+    duck_vss = arms.get(("duckdb_vss", "test"))
+    duck_hybrid = arms.get(("duckdb_hybrid_rrf", "test"))
+    if duck_vss:
+        lines.append(
+            f"DuckDB VSS scored {_num(duck_vss['ndcg'])} at a p95 of {_ms(duck_vss['p95_ms'])}."
+        )
+    if duck_hybrid:
+        lines.append(
+            f"The DuckDB-only FTS + VSS hybrid scored {_num(duck_hybrid['ndcg'])} at a p95 of {_ms(duck_hybrid['p95_ms'])}."
+        )
     if dense:
         lines.append(
-            f"The dense leg scored {_num(dense['ndcg'])} at a p95 of {_ms(dense['p95_ms'])}."
+            f"The Qdrant dense leg scored {_num(dense['ndcg'])} at a p95 of {_ms(dense['p95_ms'])}."
         )
     if selected:
         lines.append(
-            f"The selected fusion scored {_num(selected['ndcg'])} at a p95 of {_ms(selected['p95_ms'])}."
+            f"The selected Qdrant fusion scored {_num(selected['ndcg'])} at a p95 of {_ms(selected['p95_ms'])}."
         )
     if comparison.get("best_leg"):
         lines.append(
