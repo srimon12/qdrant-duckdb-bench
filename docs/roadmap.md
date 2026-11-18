@@ -20,7 +20,7 @@ Exit met: `results/fiqa-report.md`, `results/fiqa/{rankings,metrics,arms,builds}
 
 The dense arm is local MiniLM, 384 dimensions, HNSW `m=16`, `ef_construct=100`, search `hnsw_ef=128`. Fusion prefetches 200 candidates per leg, then RRF or DBSF.
 
-The dev sweep picked RRF `k=5` with weights 2 : 1. On test the selected fusion scores 0.3777 against dense at 0.3665. The paired gain is `+0.0112`, 95% CI `[-0.0062, +0.0284]`. The interval crosses zero. DBSF scores 0.3794 on test but 0.3606 on dev, so the dev-selected config is the honest one to quote.
+The dev sweep picked RRF `k=5` with weights 2 : 1. On test the selected fusion scores 0.3788 against dense at 0.3639. The paired gain is `+0.0149`, 95% CI `[-0.0030, +0.0331]`. The interval crosses zero. DBSF scores 0.3806 on test but 0.3581 on dev, so the dev-selected config is the honest one to quote.
 
 Exit met: the blog table is in `results/fiqa-report.md`; the draft is `blog/draft.md`.
 
@@ -30,15 +30,25 @@ The old sparse arm was measured with three settings: server-default `avg_len=256
 
 DuckDB now has two more arms on the same FiQA test split. `duckdb_vss` is the experimental HNSW index with cosine distance. `duckdb_hybrid_rrf` runs FTS and VSS in one SQL query and fuses them with RRF `k=2`. The same MiniLM vectors are used, so the stack comparison isolates the engine.
 
-The quality is tied. DuckDB VSS scores 0.3617 against 0.3639 for Qdrant dense. DuckDB FTS + VSS scores 0.3726 against 0.3788 for the selected Qdrant fusion. The paired difference is -0.0062 nDCG, 95% CI [-0.0153, +0.0033], 72 wins, 120 losses, and 284 ties. The operational difference is p95 53.5 ms against 5.0 ms, and the DuckDB VSS index is experimental and must fit in RAM.
+The quality is close. DuckDB VSS scores 0.3615 against 0.3618 for Qdrant dense. DuckDB FTS + VSS scores 0.3698 against 0.3788 for the selected Qdrant fusion. The paired difference is -0.0090 nDCG, 95% CI [-0.0173, -0.0001], 62 wins, 116 losses, and 298 ties. The interval is below zero on this split, so Qdrant is ahead. The operational difference is p95 173.42 ms against 25.26 ms, and the DuckDB VSS index is experimental and must fit in RAM.
 
-Qdrant moved to `v1.20.1` commit `95d89e51427f4217bf7b496e039ef0a069ebe342`. The main table uses 1.20.1. A 1.20.0 sidecar on port 6336 exists only for version deltas.
+Qdrant moved to `v1.20.2` commit `23065a0bf6857c3e5da45f6c8939cc746cc0580e`. The main table uses 1.20.2 on REST 6335 and gRPC 6338. A 1.20.0 sidecar on port 6336 exists only for version deltas; the released-build probes stay on 1.20.1 and 1.20.0.
 
 PiPNN is real. On a 100,000 x 768 graph build, one 100k-vector graph, three runs per method, the median graph build was 4.52 s with PiPNN and 57.24 s with HNSW on the same 1.20.1 image. That is 12.68x, close to the paper's 12.9x. The method comes from the DEBUG `Finish main graph ... with PiPNN` line and the telemetry flag.
 
 Turbo8 and Turbo16 are datatypes, not quantization. At 20,000 x 1536 with no HNSW build, the probe measures the full synchronous REST upload path. The vectors are precomputed; the per-vector cost includes Python `.tolist()`, JSON serialization, HTTP, JSON parse, WAL, and segment work. The codec is a small fraction, so the upload probe neither confirms nor refutes the 2x codec claim. The top-10 overlap against float32 is 100% for turbo16 and 98% for turbo8. The byte reduction is real. A codec-level result needs a codec-level benchmark, which this repo did not run.
 
 The shared-filter batch probe was stopped. The release shape is 30k points, six named vectors, and 1,000 results per vector; every batch parses 6,000 hits. It was too expensive for this laptop demo. No shared-filter claim is made. Cold storage and shard transfer are also skipped with reasons in `results/fiqa/qdrant-1.20.1.md`.
+
+## v1.2.2. Extension transport and cross-engine fusion. Done 2026-11-19.
+
+The DuckDB Qdrant extension (`feat/1.20.2-batch-hybrid-demo`, `ae173be`) runs the same 476 test queries through `qdrant_text` and `qdrant_query`. Text parity is exact: 476/476 top-10 IDs after the score/doc_id tie-break, 4 queries differ only in server order on tied scores, maximum relative score delta 5.77e-08, nDCG 0.2406 on both sides. Dense parity is exact at the server-default `hnsw_ef`: 476/476, maximum relative score delta 2.98e-08. The extension exposes no `hnsw_ef`, so against `qdrant_dense` at `hnsw_ef=128`, 9/476 queries return a different top-10. That is a query-surface gap, not a transport mismatch.
+
+`duckdb_fts_qdrant_rrf` fuses one DuckDB FTS leg and one extension Qdrant text leg in one SQL statement, 200 candidates per leg, RRF `k=2`, top 10. It scores 0.2406, the same as both legs on this aligned profile. The both-empty leg case returns 0 rows. No natural one-empty-leg query was found because the aligned tokenizers agree; the SQL is unit-tested for both one-empty-leg directions.
+
+Overhead on this host: single-query extension p50 46.62 ms for text and 46.63 ms for dense against 3.59 ms and 4.13 ms for Python REST. One `qdrant_batch` call for 476 text queries took 242.41 ms against 21.66 s for 476 serial extension calls; dense took 266.15 ms against 22.31 s. The batch rows match the single-query rows after the tie-break. Batch is not a throughput claim.
+
+Exact cosine top-10 over the same MiniLM vectors gives qdrant_dense 99.7% and DuckDB VSS 99.5% recall on a 100-query sample. The extension is read-only for setup, has no facet/group/formula/MMR/vectors-out, no snapshots, and no `hnsw_ef` knob. Section: **Extension transport** in `results/fiqa-report.md`.
 
 ## v1.3. Tenants. Done 2026-10-23.
 

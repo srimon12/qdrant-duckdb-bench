@@ -19,11 +19,14 @@ CREATE_FTS_DEFAULT = (ROOT / "sql" / "create_fts_default.sql").read_text()
 METRICS_SQL = (ROOT / "sql" / "metrics.sql").read_text()
 
 
-def connect(db_path: Path | None = None) -> duckdb.DuckDBPyConnection:
+def connect(
+    db_path: Path | None = None,
+    config: dict | None = None,
+) -> duckdb.DuckDBPyConnection:
     if db_path is None:
-        return duckdb.connect()
+        return duckdb.connect(config=config or {})
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(db_path))
+    return duckdb.connect(str(db_path), config=config or {})
 
 
 def load_jsonl(con: duckdb.DuckDBPyConnection, table: str, path: Path, columns: str) -> None:

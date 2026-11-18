@@ -26,6 +26,8 @@ DuckDB is the judge. Qdrant is one ranker. Adding an arm means returning rows of
 | `profile.py` | The only place `k`, `b`, cutoff, tokenizer, and shard count live |
 | `duck_arm.py` | Load jsonl, build FTS, search, run `metrics.sql` |
 | `qdrant_arm.py` | REST against 1.20. No `qdrant-client` dependency |
+| `ext_arm.py` | Extension gRPC parity, cross-engine RRF, overhead, feature gaps |
+| `exact.py` | Exact cosine top-k baseline for the dense arms |
 | `scoring.py` | nDCG, overlap, tie break |
 | `bench.py` | Wire the two arms, refuse a version mismatch, write results |
 
@@ -125,7 +127,11 @@ The order is the Qdrant tuning guide, not a preference:
 
 ## DuckDB VSS and Qdrant 1.20.1 probes
 
-`duckdb_vss.py` adds two arms. `duckdb_vss` builds a DuckDB HNSW index on the MiniLM vector and queries with `array_cosine_distance` and a literal `LIMIT`. `duckdb_hybrid_rrf` runs the aligned FTS leg and the VSS leg in one SQL query, fuses them with RRF `k=2`, and returns ranking rows. The same 476 test queries and qrels judge both.
+`duckdb_vss.py` adds two arms. `duckdb_vss` builds a DuckDB HNSW index on the MiniLM vector and queries with `array_cosine_distance` and a literal `LIMIT`. `duckdb_hybrid_rrf` runs the aligned FTS leg and the VSS leg in one SQL query, fuses them with RRF `k=2` (`1/(2 + rank)`), and returns ranking rows. The same 476 test queries and qrels judge both.
+
+`ext_arm.py` is a transport arm, not a new quality table. It loads the built `qdrant.duckdb_extension` and replays the same test queries through `qdrant_text` and `qdrant_query`. Parity requires exact IDs, f32 scores within 1e-6 relative, and nDCG equality to 1e-9. The one new ranker is `duckdb_fts_qdrant_rrf`: one DuckDB FTS leg, one Qdrant text leg through the extension, 200 candidates per leg, RRF `k=2`, top 10. Overhead is measured per query for Python REST and Rust gRPC via SQL with 10 warmups and 3 repeats. One `qdrant_batch` call per mode is measured separately and must return the same rows as the single-query path.
+
+`exact.py` computes exact cosine top-10 over the same MiniLM vectors for a sample of test queries and reports the dense arms' recall against it. That number bounds graph approximation; it is not a relevance result.
 
 `qdrant_bench.py` answers release claims, not FiQA quality. `--only pipnn` uses 100k x 768 synthetic vectors, one 100k-vector graph build, a high indexing threshold during upload, then a low threshold to force a fresh graph. The 1.20.1 no-PiPNN container on 6337 is the baseline. `--only turbo` uses 20k x 1536 with no HNSW build and compares `turbo16`/`turbo8` on 1.20.1 and 1.20.0. `--only shared` was stopped; the 30k x 6-vector, 1000-result shape is too expensive for this laptop demo.
 

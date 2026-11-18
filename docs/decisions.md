@@ -30,7 +30,7 @@ On `q_gamma`, `d1` and `d5` tie. Qdrant's raw order put `d5` first on one run an
 
 ## Port 6335
 
-Compose publishes 6335 so a Qdrant the user already runs on 6333 stays up.
+Compose publishes 6335 so a Qdrant the user already runs on 6333 stays up. It publishes gRPC on 6338 because the demo Qdrant owns 6334. `QDRANT_GRPC_URL` points the extension at 6338.
 
 ## No blog in this version
 
@@ -54,7 +54,7 @@ The sparse cost is split three ways. `avg_len=256`, measured `avg_len`, and alig
 
 The Qdrant guide says compare default RRF against DBSF before tuning. The first FiQA run followed that too literally. DBSF beat default RRF k=2 on dev by 0.0003, so the code selected DBSF and skipped the tuned RRF at 0.3832. The selection now takes the best dev nDCG across DBSF and every RRF `k`/weight candidate. On the current run that is RRF k=5 with weights 2 : 1.
 
-The test result is still reported for DBSF and for the selected RRF. DBSF scored 0.0017 higher on test. The dev-selected config is the citable one, and the report says the difference is inside the noise.
+The test result is still reported for DBSF and for the selected RRF. DBSF scored 0.0027 higher on test. The dev-selected config is the citable one, and the report says the difference is inside the noise.
 
 ## ASCII folding in the aligned Qdrant text index
 
@@ -76,11 +76,23 @@ The result is small. Every tenant's 95% interval crosses zero. The direction fli
 
 `duckdb_vss.py` builds one table with the text and the MiniLM vector, an FTS index on the text, and an HNSW index on the vector. The query uses `array_cosine_distance` with a literal `FLOAT[384]` and a literal `LIMIT`; the `<=>` operator and prepared vectors do not get the top-k HNSW pushdown on 2.0.0. The index is experimental, must fit in RAM, and persists behind `hnsw_enable_experimental_persistence`.
 
-The DuckDB-only hybrid is one SQL query with an FTS leg and a VSS leg, `row_number()` ranks, a `FULL OUTER JOIN`, and RRF `k=2`. The same 476 test queries and qrels judge it.
+The DuckDB-only hybrid is one SQL query with an FTS leg and a VSS leg, `row_number()` ranks, a `FULL OUTER JOIN`, and RRF `k=2`. The same 476 test queries and qrels judge it. The SQL uses `1/(2 + rank)`; the earlier row labeled `k=2` actually used `1/(1 + rank)` and was rerun.
 
-## Qdrant 1.20.1 is the main version
+## Qdrant bytes come from a snapshot
 
-The main table uses `qdrant/qdrant:v1.20.1` commit `95d89e51427f4217bf7b496e039ef0a069ebe342`. The 1.20.0 sidecar on port 6336 exists only for the Turbo and shared-filter version deltas. The 1.20.1 no-PiPNN container on port 6337 is the PiPNN baseline, same image and same data, only the feature flag changes.
+The FiQA bytes-per-point column uses a REST snapshot of the collection, not `docker du`. The scale and tenant probes use the same source. A snapshot is portable across Docker hosts, needs no container name, and is one number for the whole collection. DuckDB bytes stay the database file. The two are different objects; do not compare them as if they were the same.
+
+## The extension arm is transport, not a ranker
+
+`src/hybrid_lake/ext_arm.py` loads the built `qdrant.duckdb_extension` and runs the same test queries through `qdrant_text` and `qdrant_query`. IDs must match REST at every rank, scores are f32, and nDCG must match to 1e-9. The score check is 1e-6 relative (absolute below a score of 1) because one f32 ULP at a BM25 score of 20 is about 2e-6; an absolute 1e-6 check is not a meaningful f32 test at that scale.
+
+The new ranker is `duckdb_fts_qdrant_rrf`: one DuckDB FTS leg and one extension Qdrant text leg in one SQL statement, 200 candidates per leg, RRF `k=2`, top 10. It is not Qdrant server-side RRF or DBSF.
+
+`qdrant_batch` exists in the tested build. One call carries the whole test set, and its rows must match the single-query path. A per-query `limit` above 128 is still an error.
+
+## Qdrant 1.20.2 is the main version
+
+The main table uses `qdrant/qdrant:v1.20.2` commit `23065a0bf6857c3e5da45f6c8939cc746cc0580e` on REST 6335 and gRPC 6338. The 1.20.0 sidecar on port 6336 exists only for the Turbo and shared-filter version deltas. The 1.20.1 no-PiPNN container on port 6337 is the PiPNN baseline, same image and same data, only the feature flag changes. The released-build probes stay pinned to 1.20.1 and 1.20.0 because that is the comparison they measure.
 
 ## Dense collections use one segment and wait for indexing
 

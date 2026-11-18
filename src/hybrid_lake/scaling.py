@@ -126,7 +126,7 @@ def _qdrant(size: int, corpus, pairs, store: QdrantStore, previous: dict) -> dic
     known_build = previous.get(collection, {}).get("build_seconds")
     if stats and int(stats.get("points_count") or 0) == size and known_build is not None:
         build_seconds = known_build
-        disk = store.disk_bytes(collection)
+        disk = store.snapshot_bytes(collection)
     else:
         started = time.perf_counter()
         store.create_collection(collection, dense_dim=4, hnsw_m=0)
@@ -134,7 +134,7 @@ def _qdrant(size: int, corpus, pairs, store: QdrantStore, previous: dict) -> dic
         store.upsert(collection, list(_text_points(corpus.docs[:size])))
         store.wait_green(collection)
         build_seconds = time.perf_counter() - started
-        disk = store.disk_bytes(collection)
+        disk = store.snapshot_bytes(collection)
     _warm_qdrant(store, collection, pairs)
     latencies = _qdrant_latencies(store, collection, pairs)
     return {

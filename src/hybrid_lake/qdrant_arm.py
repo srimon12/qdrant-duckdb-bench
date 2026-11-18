@@ -41,6 +41,9 @@ class QdrantStore:
             )
         return version
 
+    def commit(self) -> str:
+        return str(self._json("GET", "/").get("commit", ""))
+
     def create_collection(
         self,
         name: str,
@@ -189,21 +192,40 @@ class QdrantStore:
         timeout: float = 900.0,
         target: int | None = None,
     ) -> float:
+        """Wait until every configured vector slot is indexed.
+
+        Qdrant reports `indexed_vectors_count` across all named vectors, so a
+        collection with dense plus sparse reports twice the point count. The
+        target is points times the number of vector slots unless the caller
+        gives one.
+        """
         started = time.perf_counter()
         deadline = started + timeout
         points = 0
         indexed = 0
+        wanted = target
+        status = None
+        optimizer = None
         while time.perf_counter() < deadline:
             result = self._json("GET", f"/collections/{name}").get("result", {})
             points = int(result.get("points_count") or 0)
             indexed = int(result.get("indexed_vectors_count") or 0)
-            wanted = target or points
-            if wanted and indexed >= wanted:
+            status = result.get("status")
+            optimizer = result.get("optimizer_status")
+            optimizer_ok = optimizer == "ok" or (
+                isinstance(optimizer, dict) and "ok" in optimizer
+            )
+            if wanted is None:
+                dense = dense_vector_count(result)
+                # Sparse vectors can be absent on a point, so only dense slots
+                # multiply the point count. Green means the segment is settled.
+                wanted = points * dense
+            if status == "green" and optimizer_ok and wanted and indexed >= wanted:
                 return time.perf_counter() - started
             time.sleep(0.25)
-        wanted = target or points
         raise QdrantError(
-            f"Collection {name} indexed {indexed}/{wanted} vectors within {timeout:.0f}s"
+            f"Collection {name} not indexed: status={status} optimizer={optimizer} "
+            f"indexed={indexed} wanted={wanted or 0} points={points} within {timeout:.0f}s"
         )
 
     def delete_collection(self, name: str) -> None:
@@ -388,6 +410,15 @@ class QdrantStore:
             raise QdrantError(
                 f"Cannot reach Qdrant at {self.base} ({exc.reason}). Start it with `make up`."
             ) from exc
+
+
+def dense_vector_count(collection_result: dict) -> int:
+    """Count only the dense vector slots; sparse slots may be absent per point."""
+    params = (collection_result.get("config") or {}).get("params") or {}
+    vectors = params.get("vectors")
+    if isinstance(vectors, dict):
+        return len(vectors)
+    return 1 if vectors else 0
 
 
 def fixture_points(docs: list[tuple[str, str]]) -> list[dict]:

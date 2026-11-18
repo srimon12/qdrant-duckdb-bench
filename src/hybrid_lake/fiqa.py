@@ -9,15 +9,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import time
 from pathlib import Path
 
 import numpy as np
 
+from hybrid_lake import duckdb_vss, exact, ext_arm
 from hybrid_lake.corpus import Corpus, load, split_queries
 from hybrid_lake.dense import embed_texts
-from hybrid_lake import duckdb_vss
 from hybrid_lake.duck_arm import (
     CREATE_FTS,
     CREATE_FTS_DEFAULT,
@@ -116,6 +117,15 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--max-docs", type=int)
     parser.add_argument("--max-queries", type=int)
     parser.add_argument("--rebuild-embeddings", action="store_true")
+    parser.add_argument("--extension", default=os.environ.get("QDRANT_EXTENSION"))
+    parser.add_argument(
+        "--ext-grpc-url",
+        default=os.environ.get("QDRANT_GRPC_URL", "http://127.0.0.1:6338"),
+    )
+    parser.add_argument(
+        "--extension-repo",
+        default=os.environ.get("QDRANT_EXTENSION_REPO"),
+    )
     args = parser.parse_args(argv)
     payload = run(
         qdrant_url=args.qdrant,
@@ -123,6 +133,9 @@ def main(argv: list[str] | None = None) -> None:
         max_docs=args.max_docs,
         max_queries=args.max_queries,
         rebuild_embeddings=args.rebuild_embeddings,
+        extension=args.extension,
+        ext_grpc_url=args.ext_grpc_url,
+        extension_repo=args.extension_repo,
     )
     print(payload["report_path"])
 
@@ -134,6 +147,9 @@ def run(
     max_docs: int | None = None,
     max_queries: int | None = None,
     rebuild_embeddings: bool = False,
+    extension: str | None = None,
+    ext_grpc_url: str = "http://127.0.0.1:6338",
+    extension_repo: str | None = None,
 ) -> dict:
     RESULTS.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
@@ -155,7 +171,12 @@ def run(
     default_path = RESULTS / "duckdb_default.duckdb"
     _log("building DuckDB FTS arms")
     aligned_con, aligned_build = _build_duckdb(
-        aligned_path, paths, len(docs), CREATE_FTS, "aligned"
+        aligned_path,
+        paths,
+        len(docs),
+        CREATE_FTS,
+        "aligned",
+        config={"allow_unsigned_extensions": "true"} if extension else None,
     )
     default_con, default_build = _build_duckdb(
         default_path, paths, len(docs), CREATE_FTS_DEFAULT, "default"
@@ -184,10 +205,13 @@ def run(
     )
     _log("building DuckDB VSS collection")
     vss_path = RESULTS / "duckdb_vss.duckdb"
+    vss_started = time.perf_counter()
     vss_con, vss_build = duckdb_vss.build(vss_path, docs, doc_vectors)
+    _log(f"DuckDB VSS built in {time.perf_counter() - vss_started:.1f}s")
     builds = [aligned_build, default_build, vss_build, *qdrant_builds.values()]
 
     _log("running arms")
+    arms_started = time.perf_counter()
     judge = Judge(qrels)
     rankings, configs, fusion = _run_arms(
         store,
@@ -202,6 +226,35 @@ def run(
         avgdl_aligned=avgdl_aligned,
     )
     rankings = assign_ranks(rankings)
+    _log(f"arms finished in {time.perf_counter() - arms_started:.1f}s")
+    _log("dense recall against exact cosine top-10")
+    exact_started = time.perf_counter()
+    exact_recall = exact.dense_recall(
+        doc_vectors,
+        [row["doc_id"] for row in docs],
+        query_vector,
+        rankings,
+        query_ids=split_ids["test"],
+    )
+    _log(f"exact recall finished in {time.perf_counter() - exact_started:.1f}s")
+    _log("running extension transport arms")
+    extension_started = time.perf_counter()
+    extension = _run_extension(
+        store,
+        aligned_con,
+        extension,
+        ext_grpc_url,
+        extension_repo=extension_repo,
+        split_ids=split_ids,
+        query_by_id={row["query_id"]: row for row in queries},
+        query_vector=query_vector,
+        rankings=rankings,
+        judge=judge,
+        configs=configs,
+    )
+    if extension["status"] == "ok":
+        rankings = assign_ranks(rankings + extension.pop("rows"))
+    _log(f"extension arms finished in {time.perf_counter() - extension_started:.1f}s")
     stack_comparison = _stack_comparison(rankings, judge)
     vss_con.close()
     duckdb_vss.finalize(vss_build, vss_path)
@@ -231,6 +284,7 @@ def run(
                 "duckdb_python": duckdb_version(),
                 "duckdb_cli": cli_version(),
                 "qdrant": qdrant_version,
+                "qdrant_commit": store.commit(),
                 "qdrant_image": qdrant_image(),
             },
             "counts": corpus_meta,
@@ -251,6 +305,8 @@ def run(
         "arms": arm_stats,
         "fusion": fusion,
         "stack_comparison": stack_comparison,
+        "exact_recall": exact_recall,
+        "extension": extension,
         "score_scale": _score_scale(rankings),
         "token_diff": token_diff,
         "timing": {"total_seconds": time.perf_counter() - started},
@@ -331,9 +387,10 @@ def _build_duckdb(
     points: int,
     script: str,
     profile: str,
+    config: dict | None = None,
 ) -> tuple:
     path.unlink(missing_ok=True)
-    con = connect(path)
+    con = connect(path, config=config)
     load_started = time.perf_counter()
     load_jsonl(con, "docs", paths["docs"], "{doc_id: 'VARCHAR', text: 'VARCHAR'}")
     load_jsonl(con, "queries", paths["queries"], "{query_id: 'VARCHAR', text: 'VARCHAR'}")
@@ -498,16 +555,17 @@ def _timed_collection(
     green_seconds = store.wait_green(collection)
     indexed_seconds = store.wait_indexed(collection) if dense_optimizer else 0.0
     stats = store.stats(collection)
-    disk = store.disk_bytes(collection)
-    source = "docker_du" if disk is not None else "snapshot"
-    if disk is None:
-        disk = store.snapshot_bytes(collection)
+    # One source for the table: a REST snapshot. `docker du` needs a container
+    # name and a Docker host, so it is not portable and is not used here.
+    disk = store.snapshot_bytes(collection)
     points_count = int(stats.get("points_count") or 0)
+    build_seconds = time.perf_counter() - started
+    _log(f"  {collection} built in {build_seconds:.1f}s, {points_count} points")
     return {
         "collection": collection,
         "kind": kind,
         "points": points_count,
-        "build_seconds": time.perf_counter() - started,
+        "build_seconds": build_seconds,
         "create_seconds": create_seconds,
         "index_seconds": index_seconds,
         "upsert_seconds": upsert_seconds,
@@ -515,7 +573,7 @@ def _timed_collection(
         "indexed_seconds": indexed_seconds,
         "bytes_total": disk,
         "bytes_per_point": (disk / points_count) if disk is not None and points_count else None,
-        "bytes_source": source if disk is not None else None,
+        "bytes_source": "snapshot" if disk is not None else None,
         "text_profile": text_profile_name,
         "sparse_options": sparse_options,
         "dense_model": DENSE["model"] if dense_dim == DENSE["dim"] else None,
@@ -1338,6 +1396,249 @@ def _write_report(payload: dict) -> Path:
     from hybrid_lake.report import write_report
 
     return write_report(payload, ROOT / "results" / "fiqa-report.md")
+
+
+def _run_extension(
+    store: QdrantStore,
+    aligned_con,
+    extension_path: str | None,
+    grpc_url: str,
+    *,
+    extension_repo: str | None,
+    split_ids: dict[str, list[str]],
+    query_by_id: dict[str, dict],
+    query_vector: dict[str, np.ndarray],
+    rankings: list[dict],
+    judge: Judge,
+    configs: dict[str, dict],
+) -> dict:
+    """Run the parity arms and the cross-engine ranker. Never fake a missing function."""
+    if not extension_path:
+        return {
+            "status": "skipped",
+            "reason": "No --extension or QDRANT_EXTENSION. Transport parity was not measured.",
+        }
+    facts = ext_arm.version_facts(extension_path, extension_repo)
+    facts["grpc_url"] = grpc_url
+    facts["duckdb"] = duckdb_version()
+    if not facts["exists"]:
+        return {
+            "status": "blocked",
+            "reason": f"Extension binary not found: {extension_path}",
+            "versions": facts,
+        }
+    try:
+        ext_con = ext_arm.connect(extension_path, grpc_url)
+    except Exception as exc:  # DuckDB raises its own exception type on LOAD.
+        return {
+            "status": "blocked",
+            "reason": f"Extension did not load: {exc}",
+            "versions": facts,
+        }
+
+    functions = ext_arm.available(ext_con)
+    if functions["missing_required"]:
+        ext_con.close()
+        return {
+            "status": "blocked",
+            "reason": "Missing required functions: " + ", ".join(functions["missing_required"]),
+            "versions": facts,
+            "functions": functions,
+        }
+
+    pairs = _pairs(split_ids["test"], query_by_id)
+    text_rows = ext_arm.text_rows(
+        ext_con, COLLECTIONS["fiqa_text"], pairs, split="test"
+    )
+    rest_text = [
+        row
+        for row in rankings
+        if row["arm"] == "qdrant_text" and row["split"] == "test"
+    ]
+    text_parity = ext_arm.parity(text_rows, rest_text, limit=CUTOFF)
+    text_parity["ndcg_rest"] = judge.ndcg(rankings, "qdrant_text", "test")
+    text_parity["ndcg_extension"] = judge.ndcg(text_rows, "ext_qdrant_text", "test")
+    _assert_parity("text", text_parity)
+
+    dense_rows = ext_arm.dense_rows(
+        ext_con, COLLECTIONS["fiqa_dense"], pairs, query_vector, split="test"
+    )
+    # The extension has no hnsw_ef argument, so parity is measured against the
+    # same REST query shape: server-default ef, same limit and payload.
+    rest_dense_default = _rest_dense_default(
+        store, COLLECTIONS["fiqa_dense"], pairs, query_vector, split="test"
+    )
+    rest_dense = [
+        row
+        for row in rankings
+        if row["arm"] == "qdrant_dense" and row["split"] == "test"
+    ]
+    dense_parity = ext_arm.parity(dense_rows, rest_dense_default, limit=CUTOFF)
+    dense_parity["rest_params"] = "server-default hnsw_ef (no params)"
+    dense_parity["ndcg_rest"] = judge.ndcg(
+        rest_dense_default, "qdrant_dense_default_ef", "test"
+    )
+    dense_parity["ndcg_extension"] = judge.ndcg(dense_rows, "ext_qdrant_dense", "test")
+    dense_parity["vs_ef128"] = ext_arm.parity(dense_rows, rest_dense, limit=CUTOFF)
+    _assert_parity("dense", dense_parity)
+
+    ext_arm.connect(extension_path, grpc_url, base=aligned_con)
+    fusion_rows = ext_arm.fusion_rows(
+        aligned_con, COLLECTIONS["fiqa_text"], pairs, split="test"
+    )
+    edge_cases = ext_arm.fusion_edge_cases(
+        aligned_con, COLLECTIONS["fiqa_text"], pairs
+    )
+    if not edge_cases["passes"]:
+        raise SystemExit(f"fusion edge cases failed: {edge_cases['cases']}")
+    fusion = {
+        "arm": "duckdb_fts_qdrant_rrf",
+        "prefetch": FUSION["prefetch_limit"],
+        "limit": CUTOFF,
+        "rrf_k": FUSION["rrf_default_k"],
+        "test": judge.summary(
+            fusion_rows, "duckdb_fts_qdrant_rrf", "test"
+        ),
+        "legs": {
+            "duckdb_fts_aligned": judge.summary(
+                rankings, "duckdb_fts_aligned", "test"
+            ),
+            "ext_qdrant_text": judge.summary(text_rows, "ext_qdrant_text", "test"),
+        },
+        "edge_cases": edge_cases,
+        "note": (
+            "This fuses one DuckDB FTS leg with one Qdrant text leg in one SQL "
+            "statement. It is not Qdrant server-side RRF or DBSF."
+        ),
+    }
+    overhead = ext_arm.overhead(
+        store,
+        ext_con,
+        COLLECTIONS["fiqa_text"],
+        COLLECTIONS["fiqa_dense"],
+        pairs,
+        query_vector,
+        limit=CUTOFF,
+    )
+    if "qdrant_batch" in functions["optional"]:
+        text_batch = ext_arm.batch_rows(
+            ext_con, COLLECTIONS["fiqa_text"], pairs, mode="text", limit=CUTOFF
+        )
+        dense_batch = ext_arm.batch_rows(
+            ext_con,
+            COLLECTIONS["fiqa_dense"],
+            pairs,
+            query_vector,
+            mode="dense",
+            limit=CUTOFF,
+        )
+        batch = {
+            "status": "ok",
+            "note": (
+                "One qdrant_batch call per mode for the whole test set, compared "
+                "with the serial single-query path. Not a throughput benchmark."
+            ),
+            "text": _batch_summary(text_batch, text_rows),
+            "dense": _batch_summary(dense_batch, dense_rows),
+        }
+    else:
+        batch = ext_arm.batch_status()
+    ext_con.close()
+    configs["ext_qdrant_text"] = {
+        "kind": "ext_qdrant_text",
+        "collection": COLLECTIONS["fiqa_text"],
+        "transport": "grpc_sql",
+    }
+    configs["ext_qdrant_dense"] = {
+        "kind": "ext_qdrant_dense",
+        "collection": COLLECTIONS["fiqa_dense"],
+        "transport": "grpc_sql",
+    }
+    configs["duckdb_fts_qdrant_rrf"] = {
+        "kind": "duckdb_fts_qdrant_rrf",
+        "collection": COLLECTIONS["fiqa_text"],
+        "prefetch": FUSION["prefetch_limit"],
+        "rrf_k": FUSION["rrf_default_k"],
+        "transport": "grpc_sql",
+    }
+    return {
+        "status": "ok",
+        "versions": facts,
+        "functions": functions,
+        "parity": {"text": text_parity, "dense": dense_parity},
+        "fusion": fusion,
+        "overhead": overhead,
+        "batch": batch,
+        "features": ext_arm.FEATURE_GAPS,
+        "rows": text_rows + dense_rows + fusion_rows,
+    }
+
+
+def _rest_dense_default(
+    store: QdrantStore,
+    collection: str,
+    pairs: list[tuple[str, str]],
+    query_vector: dict[str, np.ndarray],
+    *,
+    split: str,
+) -> list[dict]:
+    """REST dense rows with the extension's query shape: no hnsw_ef params."""
+    rows = []
+    for query_id, _text in pairs:
+        points, latency_ms = store.query(
+            collection,
+            {
+                "query": query_vector[query_id].tolist(),
+                "using": "dense",
+                "limit": CUTOFF,
+                "with_payload": True,
+            },
+        )
+        for rank, point in enumerate(points, start=1):
+            rows.append(
+                {
+                    "arm": "qdrant_dense_default_ef",
+                    "split": split,
+                    "query_id": query_id,
+                    "doc_id": point["payload"]["doc_id"],
+                    "rank": rank,
+                    "score": float(point["score"]),
+                    "latency_ms": latency_ms,
+                }
+            )
+    return rows
+
+
+def _batch_summary(batch: dict, single_rows: list[dict]) -> dict:
+    return {
+        "queries": batch["queries"],
+        "calls": batch["calls"],
+        "rows": batch["rows"],
+        "total_ms": batch["total_ms"],
+        "per_query_ms": batch["per_query_ms"],
+        "single_query_serial_ms": ext_arm.query_latency_total(single_rows),
+        "matches_single": batch["ranked"] == ext_arm.ranked_map(single_rows),
+    }
+
+
+def _assert_parity(kind: str, parity: dict) -> None:
+    if not parity["ids_exact"]:
+        raise SystemExit(
+            f"{kind} parity failed: {parity['n_id_mismatches']} id mismatches, "
+            f"first={parity['id_mismatches'][:1]}"
+        )
+    if not parity["scores_within_tolerance"]:
+        raise SystemExit(
+            f"{kind} parity failed: max relative score delta "
+            f"{parity['max_relative_score_delta']} over tolerance "
+            f"{parity['score_tolerance']} (absolute max {parity['max_score_delta']})"
+        )
+    rest = parity.get("ndcg_rest")
+    extension = parity.get("ndcg_extension")
+    if rest is not None and extension is not None and abs(rest - extension) > 1e-9:
+        raise SystemExit(
+            f"{kind} parity failed: nDCG rest={rest} extension={extension}"
+        )
 
 
 def _caveats() -> list[str]:

@@ -165,6 +165,26 @@ def render(payload: dict) -> str:
                 "",
             ]
         )
+    if payload.get("exact_recall"):
+        lines.extend(
+            [
+                "## Dense recall against exact kNN",
+                "",
+                _exact_recall_note(payload["exact_recall"]),
+                "",
+            ]
+        )
+    if payload.get("extension"):
+        lines.extend(
+            [
+                "## Extension transport",
+                "",
+                _extension_note(
+                    payload["extension"], arms, payload.get("exact_recall")
+                ),
+                "",
+            ]
+        )
     lines.extend(
         [
             "## What the numbers support",
@@ -677,6 +697,233 @@ def _median(values: list[float]) -> float:
     if len(ordered) % 2:
         return ordered[middle]
     return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _exact_recall_note(exact_recall: dict) -> str:
+    rows = []
+    for arm, found in (exact_recall.get("arms") or {}).items():
+        rows.append([arm, _int(found.get("n")), _pct(found.get("recall_at_k"))])
+    if not rows:
+        return "No dense rows to compare with exact kNN."
+    return "\n\n".join(
+        [
+            f"Exact cosine top-10 over the same MiniLM vectors for "
+            f"{_int(exact_recall.get('queries'))} test queries (k={exact_recall.get('k')}). "
+            "This is graph recall against exact neighbours, not relevance. It says how much "
+            "of the dense top-10 is approximation.",
+            _table(["Dense arm", "Queries", "Recall vs exact@10"], rows),
+        ]
+    )
+
+
+def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> str:
+    status = extension.get("status")
+    versions = extension.get("versions") or {}
+    header = [
+        f"Status: `{status}`.",
+        f"Extension binary: `{versions.get('path')}`.",
+        f"Extension commit: `{versions.get('commit') or 'unknown'}`. "
+        f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
+        f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
+        f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
+    ]
+    if status != "ok":
+        reason = extension.get("reason") or "No transport rows."
+        return "\n\n".join(header + [reason, "No parity, overhead, or fusion claim is made."])
+
+    functions = extension.get("functions") or {}
+    header.append(
+        "Functions found: " + ", ".join(f"`{name}`" for name in functions.get("all", [])) + "."
+    )
+    parity = extension.get("parity") or {}
+    parity_rows = []
+    for name, found in parity.items():
+        parity_rows.append(
+            [
+                name,
+                _int(found.get("queries")),
+                "yes" if found.get("ids_exact") else "no",
+                _int(found.get("n_server_order_mismatches")),
+                f"{found.get('max_relative_score_delta', 0.0):.2e}",
+                _num(found.get("ndcg_rest")),
+                _num(found.get("ndcg_extension")),
+            ]
+        )
+
+    overhead = extension.get("overhead") or {}
+    overhead_rows = [
+        [
+            row["path"],
+            row["arm"],
+            _int(row["queries"]),
+            _int(row["samples"]),
+            _ms(row["p50_ms"]),
+            _ms(row["p95_ms"]),
+        ]
+        for row in overhead.get("single_query", [])
+    ]
+    batch = extension.get("batch") or {}
+    batch_text = [f"Status: `{batch.get('status', 'not measured')}`."]
+    if batch.get("status") == "ok":
+        batch_rows_table = []
+        for mode in ("text", "dense"):
+            found = batch.get(mode) or {}
+            batch_rows_table.append(
+                [
+                    mode,
+                    _int(found.get("queries")),
+                    _int(found.get("calls")),
+                    _ms(found.get("total_ms")),
+                    _ms(found.get("per_query_ms")),
+                    _ms(found.get("single_query_serial_ms")),
+                    "yes" if found.get("matches_single") else "no",
+                ]
+            )
+        batch_text.extend(
+            [
+                batch.get("note", ""),
+                "",
+                _table(
+                    [
+                        "Mode",
+                        "Queries",
+                        "Calls",
+                        "Batch total",
+                        "Batch per query",
+                        "Serial single-query total",
+                        "Same rows",
+                    ],
+                    batch_rows_table,
+                ),
+            ]
+        )
+    else:
+        batch_text.append(batch.get("reason", ""))
+
+    fusion = extension.get("fusion") or {}
+    test = fusion.get("test") or {}
+    fusion_rows = [
+        [
+            "DuckDB FTS + Qdrant text, RRF k=" + str(fusion.get("rrf_k", 2)),
+            _int(test.get("n_queries")),
+            _num(test.get("ndcg")),
+            _num(test.get("recall")),
+            _num(test.get("mrr")),
+            _ms((arms.get(("qdrant_text", "test")) or {}).get("p95_ms")),
+        ]
+    ]
+    legs = fusion.get("legs") or {}
+    edge = fusion.get("edge_cases") or {}
+
+    features = extension.get("features") or []
+    feature_rows = [
+        [row["area"], row["extension"], row["rest"], row["status"]] for row in features
+    ]
+
+    text = header + [
+        "",
+        "### Parity with REST",
+        "",
+        "Same test queries, same limit, same payload projection. IDs are compared "
+        "after the bench's tie-break (score descending, doc_id ascending), because "
+        "Qdrant may return two equal scores in either server order. Scores must stay "
+        "within 1e-6 relative (absolute below a score of 1); nDCG must match to 1e-9. "
+        "One f32 ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a "
+        "meaningful f32 parity test at that scale.",
+        "",
+        _table(
+            [
+                "Arm",
+                "Queries",
+                "IDs exact",
+                "Server-order tie diffs",
+                "Max score delta (relative)",
+                "nDCG REST",
+                "nDCG extension",
+            ],
+            parity_rows,
+        ),
+        "",
+        _dense_ef_note(parity.get("dense") or {}),
+        "",
+        "### Overhead",
+        "",
+        f"{_int(overhead.get('warmup'))} warmup queries, then "
+        f"{_int(overhead.get('repeats'))} repeats. The numbers are end to end: "
+        "bind, RPC, and row materialization. Python REST is `urllib`; the SQL path "
+        "is the Rust gRPC client inside the extension.",
+        "",
+        _table(
+            ["Path", "Arm", "Queries", "Samples", "p50", "p95"], overhead_rows
+        ),
+        "",
+        "### Batch",
+        "",
+        "\n".join(batch_text),
+        "",
+        "### Cross-engine fusion",
+        "",
+        "One SQL statement: DuckDB FTS and the extension's Qdrant text call, 200 "
+        "candidates per leg, RRF k=2, top 10. This is not Qdrant server-side RRF "
+        "or DBSF. The legs are shown so the row can be read against them.",
+        "",
+        _table(
+            ["Ranker", "Queries", "nDCG@10", "Recall@10", "MRR@10", "Qdrant text p95"],
+            fusion_rows,
+        ),
+        "",
+        _table(
+            ["Leg", "Queries", "nDCG@10"],
+            [
+                [name, _int(found.get("n_queries")), _num(found.get("ndcg"))]
+                for name, found in legs.items()
+            ],
+        ),
+        "",
+        "Empty-leg cases: "
+        + "; ".join(
+            f"{case['name']} -> {case['rows']} rows "
+            f"(FTS {case['fts_hits']}, Qdrant {case['qdrant_hits']})"
+            for case in edge.get("cases", [])
+        )
+        + ". "
+        + (edge.get("note") or ""),
+        "",
+        "### Feature gaps",
+        "",
+        _table(["Area", "Extension", "Qdrant REST", "Status"], feature_rows),
+        "",
+        "### What not to claim",
+        "",
+        "- One laptop, one shard, one run per configuration. The latency is directional.",
+        "- Transport does not change quality. A parity difference is a bug, not an arm.",
+        "- The cross-engine fusion is not Qdrant server-side RRF or DBSF.",
+        "- Setup, payload indexes, and snapshots still run through Python and REST.",
+        "- Batch is one `qdrant_batch` call per mode, not a throughput result. A "
+        "per-query `limit` above 128 errors.",
+    ]
+    if exact_recall:
+        text.extend(
+            [
+                "",
+                "The exact-kNN table above bounds the dense graph recall. It is not a "
+                "relevance result.",
+            ]
+        )
+    return "\n".join(text)
+
+
+def _dense_ef_note(dense_parity: dict) -> str:
+    found = dense_parity.get("vs_ef128") or {}
+    if not found:
+        return ""
+    return (
+        f"The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension has no "
+        f"`hnsw_ef` argument, so the dense parity row above uses the server default. "
+        f"Against `qdrant_dense` at `hnsw_ef=128`, {found.get('n_id_mismatches')} of "
+        f"{found.get('queries')} queries return a different top-10. That is a feature "
+        f"gap in the extension query surface, not a transport mismatch."
+    )
 
 
 def _decision(payload: dict, arms: dict) -> str:

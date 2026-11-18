@@ -2,14 +2,14 @@
 
 Pipeline proof on the six-document fixture. These nDCG numbers are not a reason to pick an engine. The grades are editorial, the corpus is toy, and the two BM25 implementations are not the same formula even when `k` and `b` match.
 
-DuckDB Python 2.0.0. DuckDB CLI v2.0.0 (Cyanoptera) d54cbbe3df. Qdrant 1.20.0.
+DuckDB Python 2.0.0. DuckDB CLI unavailable ([WinError 2] The system cannot find the file specified). Qdrant 1.20.2.
 Profile `aligned-v1`: stemmer none, stopwords none, lowercase, BM25 k=1.2, b=0.75, cutoff 10.
 One Qdrant shard. HNSW `m` is 0 because this arm does not search the dummy vector.
 
 Wall time for the whole query set, in process for DuckDB and over localhost HTTP for Qdrant. Do not read this as a latency bake-off.
 
-- DuckDB FTS: 0.0336 s
-- Qdrant text: 0.0205 s
+- DuckDB FTS: 0.0915 s
+- Qdrant text: 0.0364 s
 
 ## Ranks
 

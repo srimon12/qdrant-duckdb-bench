@@ -24,7 +24,17 @@ make compare-up
 make qdrant-probes
 ```
 
-`make bench` and `make fiqa` expect Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333.
+`make bench` and `make fiqa` expect Qdrant 1.20.x at `http://127.0.0.1:6335`. The compose file publishes that port so it does not collide with a Qdrant already on 6333, and publishes gRPC on 6338 because the demo Qdrant owns 6334.
+
+The extension transport arms need a built `.duckdb_extension` and the gRPC port:
+
+```bash
+QDRANT_EXTENSION=../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension \
+QDRANT_GRPC_URL=http://127.0.0.1:6338 \
+make fiqa-ext
+```
+
+`make ext-smoke` runs the same path on `--max-docs 1000 --max-queries 50`. The extension binary must match the DuckDB version and is loaded with `allow_unsigned_extensions`.
 
 `make fiqa` downloads FiQA-2018 on the first run, converts it to the three jsonl files, and embeds the corpus with a local FastEmbed model. The embeddings are cached under `data/fiqa/`; the first run pays the model download and the CPU embedding time.
 
@@ -46,6 +56,8 @@ Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQ
 | `src/hybrid_lake/tenants.py` | Synthetic tenant split and `params.idf.corpus` measurement |
 | `src/hybrid_lake/duckdb_vss.py` | DuckDB VSS dense and FTS + VSS hybrid arms |
 | `src/hybrid_lake/qdrant_bench.py` | PiPNN, Turbo8/16, and shared-filter release probes |
+| `src/hybrid_lake/ext_arm.py` | Extension transport: parity, cross-engine fusion, overhead, gaps |
+| `src/hybrid_lake/exact.py` | Exact cosine top-k baseline for the dense arms |
 | `sql/create_fts.sql` | DuckDB FTS, aligned: no stemmer, no stopwords |
 | `sql/create_fts_default.sql` | DuckDB FTS defaults: Porter, English stopwords |
 | `sql/metrics.sql` | nDCG, recall, and MRR per arm, split, and query |
@@ -54,8 +66,8 @@ Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQ
 
 ## Versions pinned by the run
 
-DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.1` (commit `95d89e51427f4217bf7b496e039ef0a069ebe342`), FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2`. The 1.20.0 sidecar uses commit `222b2e44ab1c3f17e8246396ead6558e45041df7` only for version deltas.
+DuckDB Python 2.0.0, DuckDB CLI v2.0.0 (Cyanoptera) `d54cbbe3df`, Qdrant image `qdrant/qdrant:v1.20.2` (commit `23065a0bf6857c3e5da45f6c8939cc746cc0580e`), FastEmbed 0.9.0, `sentence-transformers/all-MiniLM-L6-v2`. The 1.20.0 sidecar uses commit `222b2e44ab1c3f17e8246396ead6558e45041df7` only for version deltas; the released-build probes stay pinned to 1.20.1 and 1.20.0.
 
 ## What not to claim
 
-The fixture nDCG is not evidence. The FiQA latency is one laptop, one shard, one run, localhost HTTP. The Qdrant `word` tokenizer is approximated in Python for the token diff. The tenant experiment is synthetic. The PiPNN probe uses synthetic vectors and measures the graph build, not FiQA quality. The Turbo probe measures the full synchronous upsert path, not the codec; it neither confirms nor refutes the 2x codec claim. The shared-filter batch probe was skipped because the release shape was too expensive for a laptop demo. The pgvector chapter is not in this repo yet.
+The fixture nDCG is not evidence. The FiQA latency is one laptop, one shard, one run, localhost HTTP. The Qdrant `word` tokenizer is approximated in Python for the token diff. The tenant experiment is synthetic. The PiPNN probe uses synthetic vectors and measures the graph build, not FiQA quality. The Turbo probe measures the full synchronous upsert path, not the codec; it neither confirms nor refutes the 2x codec claim. The shared-filter batch probe was skipped because the release shape was too expensive for a laptop demo. The extension transport does not change quality: parity is a correctness check, not a new ranker. The cross-engine fusion is one DuckDB FTS leg plus one Qdrant text leg, not Qdrant server-side RRF or DBSF. Extension batch is one `query_batch` call with a per-query limit of 128 or less. The pgvector chapter is not in this repo yet.

@@ -128,7 +128,7 @@ def _build(store: QdrantStore, corpus, tenant_of: dict[str, str]) -> dict:
     ]
     upsert_seconds = store.upsert(collection, points)
     green_seconds = store.wait_green(collection)
-    disk = store.disk_bytes(collection)
+    disk = store.snapshot_bytes(collection)
     stats = store.stats(collection)
     points_count = int(stats.get("points_count") or 0)
     return {

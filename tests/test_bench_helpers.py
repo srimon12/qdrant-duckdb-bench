@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from hybrid_lake.duckdb_vss import _literal
+from hybrid_lake.duckdb_vss import _literal, HYBRID_SQL, RRF_K
 from hybrid_lake.qdrant_bench import _method, _overlap, _recall
 
 
@@ -19,6 +19,13 @@ class DuckDbVssHelperTests(unittest.TestCase):
         self.assertEqual(
             _recall(rows, [[str(index) for index in range(5)] + ["x"] * 5]), 0.5
         )
+
+    def test_hybrid_formula_matches_the_k2_label(self):
+        self.assertEqual(RRF_K, 2)
+        sql = HYBRID_SQL.format(vector="[0]", limit=10, prefetch=200, rrf_k=RRF_K)
+        self.assertIn("1.0 / (2 + f.rank)", sql)
+        self.assertIn("1.0 / (2 + d.rank)", sql)
+        self.assertNotIn("1.0 / (1 +", sql)
 
 
 class QdrantBenchHelperTests(unittest.TestCase):
