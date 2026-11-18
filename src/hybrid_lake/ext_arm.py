@@ -665,7 +665,7 @@ def version_facts(path: str | Path, extension_repo: str | Path | None = None) ->
         "bytes": binary.stat().st_size if binary.is_file() else None,
         "mtime": binary.stat().st_mtime if binary.is_file() else None,
         "sha256": _sha256(binary) if binary.is_file() else None,
-        "commit": _git_commit(extension_repo) if extension_repo else None,
+        "build_commit": _extension_version(binary) if binary.is_file() else None,
         "repo_head": _git_head(extension_repo) if extension_repo else None,
     }
     return facts
@@ -677,6 +677,23 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _extension_version(path: Path) -> str | None:
+    """Read the binary's FIELD4 version from DuckDB, not from the repo."""
+    try:
+        con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
+        try:
+            con.execute(f"LOAD '{_literal(str(path))}'")
+            row = con.execute(
+                "SELECT extension_version FROM duckdb_extensions() "
+                "WHERE extension_name = 'qdrant'"
+            ).fetchone()
+        finally:
+            con.close()
+    except Exception:
+        return None
+    return row[0] if row and row[0] else None
 
 
 def _git_head(repo: str | Path | None) -> str | None:
@@ -693,44 +710,6 @@ def _git_head(repo: str | Path | None) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return out.stdout.strip() or None
-
-
-def _git_commit(repo: str | Path | None) -> str | None:
-    if repo is None:
-        return None
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        dirty = subprocess.run(
-            ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-        branch = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    commit = out.stdout.strip()
-    if not commit:
-        return None
-    marks = []
-    if branch.stdout.strip() and branch.stdout.strip() != "HEAD":
-        marks.append(branch.stdout.strip())
-    if dirty.stdout.strip():
-        marks.append("dirty")
-    return commit + (f" ({', '.join(marks)})" if marks else "")
 
 
 def _literal(text: str) -> str:

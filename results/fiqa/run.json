@@ -1518,10 +1518,10 @@
       "bytes": 151074798,
       "mtime": 1794996278.522216,
       "sha256": "3a070a4b2e3ab0e6d4f3e03e3f70252b11210cc79110098e7490a82f2383b564",
-      "commit": "ae173be3bc714f8fd8b5f0869e344eff1b2591ad (feat/1.20.2-batch-hybrid-demo)",
       "grpc_url": "http://127.0.0.1:6338",
       "duckdb": "2.0.0",
-      "repo_head": "c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f"
+      "repo_head": "c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f",
+      "build_commit": "ae173be"
     },
     "functions": {
       "required": [

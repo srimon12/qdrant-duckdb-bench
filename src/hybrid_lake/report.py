@@ -95,7 +95,7 @@ def render(payload: dict) -> str:
             "",
             "## Main table, held-out test split",
             "",
-            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Build includes collection creation, index creation, upsert, and snapshot export.",
+            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Qdrant build includes collection creation, index creation, upsert, and snapshot export; the DuckDB build is the file build and has no snapshot.",
             "",
             _main_table(arms, builds),
             "",
@@ -237,7 +237,7 @@ def _main_table(arms: dict, builds: dict) -> str:
             ]
         )
     return _table(
-        ["Arm", "nDCG@10", "95% CI", "Recall@10", "MRR@10", "p50", "p95", "Build (incl. snapshot)", "Bytes/point"],
+        ["Arm", "nDCG@10", "95% CI", "Recall@10", "MRR@10", "p50", "p95", "Build", "Bytes/point"],
         rows,
     )
 
@@ -267,7 +267,7 @@ def _stack_note(stack: dict, arms: dict) -> str:
     text = [
         "The same MiniLM vectors and the same aligned keyword profile, with the retrieval engine as the only variable.",
         "",
-        _table(["Stack", "nDCG@10", "p95", "Build (incl. snapshot)", "Bytes/point"], rows),
+        _table(["Stack", "nDCG@10", "p95", "Build", "Bytes/point"], rows),
     ]
     if bootstrap:
         text.append(
@@ -716,9 +716,10 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
     header = [
         f"Status: `{status}`.",
         f"Extension binary: `{versions.get('path')}`.",
-        f"Extension commit: `{versions.get('commit') or 'unknown'}`. "
         f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}` "
         "(CI-only commit after the binary build). "
+        f"Binary build: `{versions.get('build_commit') or 'unknown'}` "
+        "(FIELD4 `extension_version` from `duckdb_extensions()`). "
         f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
         f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
         f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
@@ -764,8 +765,10 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
     batch_text = [f"Status: `{batch.get('status', 'not measured')}`."]
     if batch.get("status") == "ok":
         batch_rows_table = []
+        serial = []
         for mode in ("text", "dense"):
             found = batch.get(mode) or {}
+            serial.append(f"{mode} {_ms(found.get('single_query_serial_ms'))}")
             batch_rows_table.append(
                 [
                     mode,
@@ -773,7 +776,6 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
                     _int(found.get("calls")),
                     _ms(found.get("total_ms")),
                     _ms(found.get("per_query_ms")),
-                    _ms(found.get("single_query_serial_ms")),
                     "yes" if found.get("matches_single") else "no",
                 ]
             )
@@ -788,11 +790,13 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
                         "Calls",
                         "Batch total",
                         "Batch per query",
-                        "Serial single-query total",
                         "Same rows",
                     ],
                     batch_rows_table,
                 ),
+                "",
+                "Serial single-query totals (same rows, not a throughput "
+                "comparison): " + "; ".join(serial) + ".",
             ]
         )
     else:

@@ -178,6 +178,27 @@ def _verify_extension(
     metrics: dict,
 ) -> None:
     assert "## Extension transport" in report, "report missing extension section"
+    versions = extension.get("versions") or {}
+    build_commit = versions.get("build_commit")
+    repo_head = versions.get("repo_head")
+    assert build_commit, "extension build_commit missing"
+    assert repo_head, "extension repo_head missing"
+    path = versions.get("path")
+    if path and Path(path).is_file():
+        con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
+        try:
+            con.execute(f"LOAD '{path.replace(chr(39), chr(39) * 2)}'")
+            found = con.execute(
+                "SELECT extension_version FROM duckdb_extensions() "
+                "WHERE extension_name = 'qdrant'"
+            ).fetchone()
+        finally:
+            con.close()
+        assert found and found[0] == build_commit, (
+            f"binary extension_version {found} != build_commit {build_commit}"
+        )
+    assert f"`{build_commit}`" in report, "report missing extension build_commit"
+    assert f"`{repo_head}`" in report, "report missing extension repo_head"
     parity = extension.get("parity") or {}
     for name, found in parity.items():
         assert found["ids_exact"], f"{name} parity ids not exact"

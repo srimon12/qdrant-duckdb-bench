@@ -28,9 +28,9 @@ The fixture pipeline is still the smoke test. `make bench` runs it. It is not a 
 
 ## Main table, held-out test split
 
-nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Build includes collection creation, index creation, upsert, and snapshot export.
+nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Qdrant build includes collection creation, index creation, upsert, and snapshot export; the DuckDB build is the file build and has no snapshot.
 
-| Arm | nDCG@10 | 95% CI | Recall@10 | MRR@10 | p50 | p95 | Build (incl. snapshot) | Bytes/point |
+| Arm | nDCG@10 | 95% CI | Recall@10 | MRR@10 | p50 | p95 | Build | Bytes/point |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | DuckDB FTS, aligned | 0.2406 | 0.2117 to 0.2665 | 0.2956 | 0.3050 | 105.87 ms | 152.03 ms | 2.7 s | 1.8 KB |
 | DuckDB FTS, defaults | 0.2477 | 0.2189 to 0.2743 | 0.2993 | 0.3112 | 74.57 ms | 82.89 ms | 5.5 s | 1.6 KB |
@@ -52,7 +52,7 @@ The same MiniLM vectors and the same aligned keyword profile, with the retrieval
 
 
 
-| Stack | nDCG@10 | p95 | Build (incl. snapshot) | Bytes/point |
+| Stack | nDCG@10 | p95 | Build | Bytes/point |
 | --- | --- | --- | --- | --- |
 | DuckDB VSS, HNSW | 0.3615 | 10.57 ms | 147.6 s | 4.0 KB |
 | DuckDB FTS + VSS, RRF | 0.3698 | 173.42 ms | 147.6 s | 4.0 KB |
@@ -229,7 +229,7 @@ Exact cosine top-10 over the same MiniLM vectors for 100 test queries (k=10). Th
 
 Status: `ok`.
 Extension binary: `<local>\duckdb-qdrant-extension\build\debug\extension\qdrant\qdrant.duckdb_extension`.
-Extension commit: `ae173be3bc714f8fd8b5f0869e344eff1b2591ad (feat/1.20.2-batch-hybrid-demo)`. Extension repo HEAD at run: `c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f` (CI-only commit after the binary build). Binary SHA-256: `3a070a4b2e3ab0e6`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.0`.
+Extension repo HEAD at run: `c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f` (CI-only commit after the binary build). Binary build: `ae173be` (FIELD4 `extension_version` from `duckdb_extensions()`). Binary SHA-256: `3a070a4b2e3ab0e6`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.0`.
 Functions found: `qdrant_batch`, `qdrant_collection_info`, `qdrant_collections`, `qdrant_context`, `qdrant_discover`, `qdrant_hybrid`, `qdrant_hybrid_text`, `qdrant_query`, `qdrant_recommend`, `qdrant_scroll`, `qdrant_text`, `qdrant_upsert`, `qdrant_upsert_one`.
 
 ### Parity with REST
@@ -259,10 +259,12 @@ The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension has no `hnsw_ef` a
 Status: `ok`.
 One qdrant_batch call per mode for the whole test set. The serial total is the same rows through the single-query path, not a latency comparison. Text rows match after the score/doc_id tie-break; 4 queries differ only in server tie order.
 
-| Mode | Queries | Calls | Batch total | Batch per query | Serial single-query total | Same rows |
-| --- | --- | --- | --- | --- | --- | --- |
-| text | 476 | 1 | 242.41 ms | 0.51 ms | 21655.00 ms | yes |
-| dense | 476 | 1 | 266.15 ms | 0.56 ms | 22309.20 ms | yes |
+| Mode | Queries | Calls | Batch total | Batch per query | Same rows |
+| --- | --- | --- | --- | --- | --- |
+| text | 476 | 1 | 242.41 ms | 0.51 ms | yes |
+| dense | 476 | 1 | 266.15 ms | 0.56 ms | yes |
+
+Serial single-query totals (same rows, not a throughput comparison): text 21655.00 ms; dense 22309.20 ms.
 
 ### Cross-engine fusion
 
