@@ -36,6 +36,14 @@ class ParityTests(unittest.TestCase):
         self.assertFalse(found["ids_exact"])
         self.assertEqual(found["n_id_mismatches"], 1)
 
+    def test_parity_pairs_scores_by_doc_when_tie_order_differs(self):
+        left = rows("ext_qdrant_text", "q1", ["b", "a"], scores=[2.0, 1.0])
+        right = rows("qdrant_text", "q1", ["a", "b"], scores=[1.0, 2.0])
+        found = ext_arm.parity(left, right)
+        self.assertTrue(found["ids_exact"])
+        self.assertAlmostEqual(found["max_score_delta"], 0.0)
+        self.assertEqual(found["n_server_order_mismatches"], 1)
+
     def test_tied_scores_use_the_doc_id_tie_break(self):
         left = rows("ext_qdrant_text", "q1", ["b", "a"], scores=[1.0, 1.0])
         right = rows("qdrant_text", "q1", ["a", "b"], scores=[1.0, 1.0])

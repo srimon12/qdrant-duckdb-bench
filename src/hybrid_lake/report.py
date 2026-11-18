@@ -87,11 +87,15 @@ def render(payload: dict) -> str:
                 ],
             ),
             "",
+            f"This run was regenerated on {meta['machine']['platform']} / "
+            f"{meta['machine']['machine']} / {meta['machine']['cpu_count']} CPUs. "
+            "It is not comparable with the previous macOS arm64 / 8 CPU report.",
+            "",
             "The fixture pipeline is still the smoke test. `make bench` runs it. It is not a leaderboard and its nDCG is not quoted here.",
             "",
             "## Main table, held-out test split",
             "",
-            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. It includes payload text and index overhead.",
+            "nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Build includes collection creation, index creation, upsert, and snapshot export.",
             "",
             _main_table(arms, builds),
             "",
@@ -233,7 +237,7 @@ def _main_table(arms: dict, builds: dict) -> str:
             ]
         )
     return _table(
-        ["Arm", "nDCG@10", "95% CI", "Recall@10", "MRR@10", "p50", "p95", "Build", "Bytes/point"],
+        ["Arm", "nDCG@10", "95% CI", "Recall@10", "MRR@10", "p50", "p95", "Build (incl. snapshot)", "Bytes/point"],
         rows,
     )
 
@@ -263,7 +267,7 @@ def _stack_note(stack: dict, arms: dict) -> str:
     text = [
         "The same MiniLM vectors and the same aligned keyword profile, with the retrieval engine as the only variable.",
         "",
-        _table(["Stack", "nDCG@10", "p95", "Build", "Bytes/point"], rows),
+        _table(["Stack", "nDCG@10", "p95", "Build (incl. snapshot)", "Bytes/point"], rows),
     ]
     if bootstrap:
         text.append(
@@ -453,14 +457,6 @@ def _scaling_note(scaling: dict) -> str:
                 _ms(qdrant["p95_ms"]),
             ]
         )
-    crossing = next(
-        (
-            row["docs"]
-            for row in scaling["rows"]
-            if (row["duckdb"]["p95_ms"] or 0) > 50
-        ),
-        None,
-    )
     first = scaling["rows"][0]
     last = scaling["rows"][-1]
     text = [
@@ -474,18 +470,16 @@ def _scaling_note(scaling: dict) -> str:
         f"DuckDB p95 moved from {_ms(first['duckdb']['p95_ms'])} at {_int(first['docs'])} documents to {_ms(last['duckdb']['p95_ms'])} at {_int(last['docs'])}. Qdrant stayed between {_ms(min(row['qdrant']['p95_ms'] for row in scaling['rows']))} and {_ms(max(row['qdrant']['p95_ms'] for row in scaling['rows']))}.",
     ]
     last_p95 = last["duckdb"]["p95_ms"] or 0
-    if crossing is not None:
-        text.append(
-            f"On this machine, DuckDB crossed a 50 ms p95 at {_int(crossing)} documents. That is the row count the decision section refers to."
+    text.append(
+        f"The decision row is {_int(last['docs'])} documents at {_ms(last_p95)}. "
+        + (
+            f"The smallest measured corpus, {_int(first['docs'])}, was already at "
+            f"{_ms(first['duckdb']['p95_ms'])}, so this machine was above a 50 ms "
+            "p95 for the whole measured range."
+            if (first["duckdb"]["p95_ms"] or 0) > 50
+            else "Do not quote a crossover that this table does not show."
         )
-    elif last_p95 >= 47.5:
-        text.append(
-            f"The last point is {_ms(last_p95)}, within 5% of the 50 ms budget. A 50 ms budget stops being comfortable at this corpus size on this machine."
-        )
-    else:
-        text.append(
-            "On this machine, DuckDB did not approach a 50 ms p95 in the measured range. Do not quote a crossover that was not measured."
-        )
+    )
     return "\n\n".join(text)
 
 
@@ -723,6 +717,8 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         f"Status: `{status}`.",
         f"Extension binary: `{versions.get('path')}`.",
         f"Extension commit: `{versions.get('commit') or 'unknown'}`. "
+        f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}` "
+        "(CI-only commit after the binary build). "
         f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
         f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
         f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
@@ -759,6 +755,8 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
             _int(row["samples"]),
             _ms(row["p50_ms"]),
             _ms(row["p95_ms"]),
+            _ms(row["min_ms"]),
+            _ms(row["max_ms"]),
         ]
         for row in overhead.get("single_query", [])
     ]
@@ -824,11 +822,13 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         "",
         "### Parity with REST",
         "",
-        "Same test queries, same limit, same payload projection. IDs are compared "
-        "after the bench's tie-break (score descending, doc_id ascending), because "
-        "Qdrant may return two equal scores in either server order. Scores must stay "
-        "within 1e-6 relative (absolute below a score of 1); nDCG must match to 1e-9. "
-        "One f32 ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a "
+        "Same test queries, same limit. Text parity asks the extension for "
+        "`doc_id` only while the REST arm returns the full payload; IDs and scores "
+        "do not depend on the projected keys. IDs are compared after the bench's "
+        "tie-break (score descending, doc_id ascending), because Qdrant may return "
+        "two equal scores in either server order. Scores must stay within 1e-6 "
+        "relative (absolute below a score of 1); nDCG must match to 1e-9. One f32 "
+        "ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a "
         "meaningful f32 parity test at that scale.",
         "",
         _table(
@@ -851,10 +851,12 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         f"{_int(overhead.get('warmup'))} warmup queries, then "
         f"{_int(overhead.get('repeats'))} repeats. The numbers are end to end: "
         "bind, RPC, and row materialization. Python REST is `urllib`; the SQL path "
-        "is the Rust gRPC client inside the extension.",
+        "is the Rust gRPC client inside the extension. Python gRPC was not run, so "
+        "the protocol, client, and SQL costs are not separated; the gap is per call.",
         "",
         _table(
-            ["Path", "Arm", "Queries", "Samples", "p50", "p95"], overhead_rows
+            ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max"],
+            overhead_rows,
         ),
         "",
         "### Batch",
@@ -868,7 +870,14 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         "or DBSF. The legs are shown so the row can be read against them.",
         "",
         _table(
-            ["Ranker", "Queries", "nDCG@10", "Recall@10", "MRR@10", "Qdrant text p95"],
+            [
+                "Ranker",
+                "Queries",
+                "nDCG@10",
+                "Recall@10",
+                "MRR@10",
+                "REST text p95 (reference)",
+            ],
             fusion_rows,
         ),
         "",

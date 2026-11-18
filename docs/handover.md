@@ -1,3 +1,7 @@
+> **SUPERSEDED 2026-11-19.** This handover describes the 2026-11-17 macOS arm64
+> run. The current numbers are the 2026-11-19 full FiQA run on Windows / 12 CPUs
+> / Qdrant 1.20.2 in `results/fiqa-report.md`. Do not quote this page.
+
 # Handover
 
 Date: 2026-11-17. Machine: this Mac, arm64, Docker via OrbStack. The folder is outside the duckdb-2-skills repo:

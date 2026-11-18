@@ -22,13 +22,15 @@ One pipeline, one corpus, one judge. DuckDB holds the documents, the qrels, and 
 | Qdrant | 1.20.2 (qdrant/qdrant:v1.20.2) |
 | Generated | 2026-11-18T19:52:19.342534+00:00 |
 
+This run was regenerated on Windows-11-10.0.26300-SP0 / AMD64 / 12 CPUs. It is not comparable with the previous macOS arm64 / 8 CPU report.
+
 The fixture pipeline is still the smoke test. `make bench` runs it. It is not a leaderboard and its nDCG is not quoted here.
 
 ## Main table, held-out test split
 
-nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. It includes payload text and index overhead.
+nDCG@10 is the primary metric. The interval is a 1,000-sample bootstrap over test queries. Latency is per query over localhost HTTP for Qdrant and in process for DuckDB. Bytes per point is the Qdrant snapshot or the DuckDB file divided by points. Build includes collection creation, index creation, upsert, and snapshot export.
 
-| Arm | nDCG@10 | 95% CI | Recall@10 | MRR@10 | p50 | p95 | Build | Bytes/point |
+| Arm | nDCG@10 | 95% CI | Recall@10 | MRR@10 | p50 | p95 | Build (incl. snapshot) | Bytes/point |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | DuckDB FTS, aligned | 0.2406 | 0.2117 to 0.2665 | 0.2956 | 0.3050 | 105.87 ms | 152.03 ms | 2.7 s | 1.8 KB |
 | DuckDB FTS, defaults | 0.2477 | 0.2189 to 0.2743 | 0.2993 | 0.3112 | 74.57 ms | 82.89 ms | 5.5 s | 1.6 KB |
@@ -50,7 +52,7 @@ The same MiniLM vectors and the same aligned keyword profile, with the retrieval
 
 
 
-| Stack | nDCG@10 | p95 | Build | Bytes/point |
+| Stack | nDCG@10 | p95 | Build (incl. snapshot) | Bytes/point |
 | --- | --- | --- | --- | --- |
 | DuckDB VSS, HNSW | 0.3615 | 10.57 ms | 147.6 s | 4.0 KB |
 | DuckDB FTS + VSS, RRF | 0.3698 | 173.42 ms | 147.6 s | 4.0 KB |
@@ -143,7 +145,7 @@ One fixed set of 100 test queries, same machine, text arms only.
 
 DuckDB p95 moved from 51.02 ms at 10,000 documents to 129.67 ms at 57,638. Qdrant stayed between 21.27 ms and 23.91 ms.
 
-On this machine, DuckDB crossed a 50 ms p95 at 10,000 documents. That is the row count the decision section refers to.
+The decision row is 57,638 documents at 129.67 ms. The smallest measured corpus, 10,000, was already at 51.02 ms, so this machine was above a 50 ms p95 for the whole measured range.
 
 ## Per-tenant statistics
 
@@ -227,12 +229,12 @@ Exact cosine top-10 over the same MiniLM vectors for 100 test queries (k=10). Th
 
 Status: `ok`.
 Extension binary: `<local>\duckdb-qdrant-extension\build\debug\extension\qdrant\qdrant.duckdb_extension`.
-Extension commit: `ae173be3bc714f8fd8b5f0869e344eff1b2591ad (feat/1.20.2-batch-hybrid-demo)`. Binary SHA-256: `3a070a4b2e3ab0e6`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.0`.
+Extension commit: `ae173be3bc714f8fd8b5f0869e344eff1b2591ad (feat/1.20.2-batch-hybrid-demo)`. Extension repo HEAD at run: `c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f` (CI-only commit after the binary build). Binary SHA-256: `3a070a4b2e3ab0e6`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.0`.
 Functions found: `qdrant_batch`, `qdrant_collection_info`, `qdrant_collections`, `qdrant_context`, `qdrant_discover`, `qdrant_hybrid`, `qdrant_hybrid_text`, `qdrant_query`, `qdrant_recommend`, `qdrant_scroll`, `qdrant_text`, `qdrant_upsert`, `qdrant_upsert_one`.
 
 ### Parity with REST
 
-Same test queries, same limit, same payload projection. IDs are compared after the bench's tie-break (score descending, doc_id ascending), because Qdrant may return two equal scores in either server order. Scores must stay within 1e-6 relative (absolute below a score of 1); nDCG must match to 1e-9. One f32 ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a meaningful f32 parity test at that scale.
+Same test queries, same limit. Text parity asks the extension for `doc_id` only while the REST arm returns the full payload; IDs and scores do not depend on the projected keys. IDs are compared after the bench's tie-break (score descending, doc_id ascending), because Qdrant may return two equal scores in either server order. Scores must stay within 1e-6 relative (absolute below a score of 1); nDCG must match to 1e-9. One f32 ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a meaningful f32 parity test at that scale.
 
 | Arm | Queries | IDs exact | Server-order tie diffs | Max score delta (relative) | nDCG REST | nDCG extension |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -243,19 +245,19 @@ The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension has no `hnsw_ef` a
 
 ### Overhead
 
-10 warmup queries, then 3 repeats. The numbers are end to end: bind, RPC, and row materialization. Python REST is `urllib`; the SQL path is the Rust gRPC client inside the extension.
+10 warmup queries, then 3 repeats. The numbers are end to end: bind, RPC, and row materialization. Python REST is `urllib`; the SQL path is the Rust gRPC client inside the extension. Python gRPC was not run, so the protocol, client, and SQL costs are not separated; the gap is per call.
 
-| Path | Arm | Queries | Samples | p50 | p95 |
-| --- | --- | --- | --- | --- | --- |
-| python_rest | text | 476 | 1,428 | 3.59 ms | 17.48 ms |
-| rust_grpc_sql | text | 476 | 1,428 | 46.62 ms | 50.30 ms |
-| python_rest | dense | 476 | 1,428 | 4.13 ms | 19.27 ms |
-| rust_grpc_sql | dense | 476 | 1,428 | 46.63 ms | 50.29 ms |
+| Path | Arm | Queries | Samples | p50 | p95 | Min | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| python_rest | text | 476 | 1,428 | 3.59 ms | 17.48 ms | 2.85 ms | 38.93 ms |
+| rust_grpc_sql | text | 476 | 1,428 | 46.62 ms | 50.30 ms | 3.44 ms | 51.93 ms |
+| python_rest | dense | 476 | 1,428 | 4.13 ms | 19.27 ms | 3.36 ms | 30.42 ms |
+| rust_grpc_sql | dense | 476 | 1,428 | 46.63 ms | 50.29 ms | 4.03 ms | 52.64 ms |
 
 ### Batch
 
 Status: `ok`.
-One qdrant_batch call per mode for the whole test set, compared with the serial single-query path. Not a throughput benchmark.
+One qdrant_batch call per mode for the whole test set. The serial total is the same rows through the single-query path, not a latency comparison. Text rows match after the score/doc_id tie-break; 4 queries differ only in server tie order.
 
 | Mode | Queries | Calls | Batch total | Batch per query | Serial single-query total | Same rows |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -266,7 +268,7 @@ One qdrant_batch call per mode for the whole test set, compared with the serial 
 
 One SQL statement: DuckDB FTS and the extension's Qdrant text call, 200 candidates per leg, RRF k=2, top 10. This is not Qdrant server-side RRF or DBSF. The legs are shown so the row can be read against them.
 
-| Ranker | Queries | nDCG@10 | Recall@10 | MRR@10 | Qdrant text p95 |
+| Ranker | Queries | nDCG@10 | Recall@10 | MRR@10 | REST text p95 (reference) |
 | --- | --- | --- | --- | --- | --- |
 | DuckDB FTS + Qdrant text, RRF k=2 | 476 | 0.2406 | 0.2956 | 0.3050 | 18.25 ms |
 
@@ -275,7 +277,7 @@ One SQL statement: DuckDB FTS and the extension's Qdrant text call, 200 candidat
 | duckdb_fts_aligned | 476 | 0.2406 |
 | ext_qdrant_text | 476 | 0.2406 |
 
-Empty-leg cases: both legs empty -> 0 rows (FTS 0, Qdrant 0). A natural query with only one empty leg was not found: the aligned tokenizers agree. The full outer join and the k=2 RRF weights are unit-tested; q_absent covers the both-empty case in the fixture.
+Empty-leg cases: both legs empty -> 0 rows (FTS 0, Qdrant 0). No natural query with only one empty leg was found because the aligned tokenizers agree. Both-empty is measured here; the one-empty cases are unit-tested only, including a synthetic Qdrant-empty leg. The fixture q_absent was not run through the extension arm.
 
 ### Feature gaps
 

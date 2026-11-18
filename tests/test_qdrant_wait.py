@@ -1,48 +1,18 @@
 import unittest
 from unittest import mock
 
-from hybrid_lake.qdrant_arm import QdrantStore, dense_vector_count
+from hybrid_lake.qdrant_arm import QdrantStore
 
 
-def _result(points, indexed, *, dense=True, sparse=False):
-    params = {
-        "vectors": {"dense": {"size": 4, "distance": "Cosine"}} if dense else {},
-        "sparse_vectors": {"sparse": {}} if sparse else {},
-    }
+def _result(points, indexed, *, status="green", optimizer="ok"):
     return {
         "result": {
             "points_count": points,
             "indexed_vectors_count": indexed,
-            "status": "green",
-            "optimizer_status": "ok",
-            "config": {"params": params},
+            "status": status,
+            "optimizer_status": optimizer,
         }
     }
-
-
-class VectorSlotTests(unittest.TestCase):
-    def test_dense_collection_has_one_slot(self):
-        self.assertEqual(dense_vector_count(_result(10, 10)["result"]), 1)
-
-    def test_sparse_slot_is_not_counted(self):
-        self.assertEqual(
-            dense_vector_count(_result(10, 20, sparse=True)["result"]), 1
-        )
-
-    def test_named_dense_vectors_count_each_dense_slot(self):
-        body = {
-            "config": {
-                "params": {
-                    "vectors": {"a": {}, "b": {}},
-                    "sparse_vectors": {"s": {}},
-                }
-            }
-        }
-        self.assertEqual(dense_vector_count(body), 2)
-
-    def test_sparse_only_has_no_dense_slot(self):
-        body = {"config": {"params": {"sparse_vectors": {"s": {}}}}}
-        self.assertEqual(dense_vector_count(body), 0)
 
 
 class WaitIndexedTests(unittest.TestCase):
@@ -59,28 +29,46 @@ class WaitIndexedTests(unittest.TestCase):
 
         return FakeStore()
 
-    def test_multi_vector_waits_for_dense_slots_only(self):
-        # 100 dense + sparse points: 195 indexed because 5 sparse vectors are
-        # absent. Dense is complete, green, so this passes.
+    def test_zero_point_first_poll_then_settles(self):
         store = self._store(
             [
-                _result(100, 90, sparse=True),
-                _result(100, 195, sparse=True),
+                _result(0, 0, status="yellow"),
+                _result(100, 100),
             ]
         )
         with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
             store.wait_indexed("c", timeout=5)
 
-    def test_dense_only_returns_at_points(self):
-        store = self._store([_result(100, 100)])
+    def test_sparse_complete_dense_half_cannot_be_detected(self):
+        # The REST count mixes slots. With sparse complete and dense half the
+        # count can pass the point count. Green is the gate; the limitation is
+        # documented, not hidden.
+        store = self._store([_result(100, 150)])
         with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
             store.wait_indexed("c", timeout=5)
 
-    def test_incomplete_dense_index_times_out(self):
-        store = self._store([_result(100, 50, sparse=True)])
+    def test_green_with_incomplete_count_times_out(self):
+        store = self._store([_result(100, 50)])
         with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
             with self.assertRaises(Exception):
                 store.wait_indexed("c", timeout=0.01)
+
+    def test_yellow_optimizer_ok_times_out(self):
+        store = self._store([_result(100, 100, status="yellow")])
+        with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
+            with self.assertRaises(Exception):
+                store.wait_indexed("c", timeout=0.01)
+
+    def test_explicit_target_is_the_lower_bound(self):
+        store = self._store([_result(100, 100)])
+        with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
+            store.wait_indexed("c", timeout=5, target=100)
+
+    def test_explicit_target_above_count_times_out(self):
+        store = self._store([_result(100, 100)])
+        with mock.patch("hybrid_lake.qdrant_arm.time.sleep", lambda _seconds: None):
+            with self.assertRaises(Exception):
+                store.wait_indexed("c", timeout=0.01, target=200)
 
 
 if __name__ == "__main__":

@@ -188,13 +188,26 @@ def _verify_extension(
     overhead = extension.get("overhead") or {}
     assert overhead.get("single_query"), "extension overhead rows missing"
     for row in overhead["single_query"]:
-        assert row["p50_ms"] <= row["p95_ms"], "extension p50 above p95"
+        assert row["samples"] == row["queries"] * overhead["repeats"], (
+            "extension sample count does not match queries x repeats"
+        )
+        assert row["min_ms"] <= row["p50_ms"] <= row["p95_ms"] <= row["max_ms"], (
+            "extension latency spread is inconsistent"
+        )
+        assert f"{row['p50_ms']:.2f} ms" in report, "report missing overhead p50"
+        assert f"{row['p95_ms']:.2f} ms" in report, "report missing overhead p95"
     batch = extension.get("batch") or {}
     if batch.get("status") == "ok":
+        limit = int(overhead.get("limit") or 10)
         for mode in ("text", "dense"):
             found = batch[mode]
             assert found["matches_single"], f"batch {mode} rows differ from single-query"
-            assert found["calls"] == 1, f"batch {mode} used more than one call"
+            assert found["rows"] == found["queries"] * limit, (
+                f"batch {mode} row count is not queries x limit"
+            )
+            assert found["calls"] == 1, f"batch {mode} artifact records more than one call"
+            assert f"{found['total_ms']:.2f} ms" in report, "report missing batch total"
+            assert f"{found['per_query_ms']:.2f} ms" in report, "report missing batch per query"
     fusion = extension.get("fusion") or {}
     summary = fusion.get("test") or {}
     aggregate = metrics.get(("duckdb_fts_qdrant_rrf", "test"))

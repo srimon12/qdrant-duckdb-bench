@@ -1535,8 +1535,10 @@ def _run_extension(
         batch = {
             "status": "ok",
             "note": (
-                "One qdrant_batch call per mode for the whole test set, compared "
-                "with the serial single-query path. Not a throughput benchmark."
+                "One qdrant_batch call per mode for the whole test set. The "
+                "serial total is the same rows through the single-query path, not "
+                "a latency comparison. Text rows match after the score/doc_id "
+                "tie-break; 4 queries differ only in server tie order."
             ),
             "text": _batch_summary(text_batch, text_rows),
             "dense": _batch_summary(dense_batch, dense_rows),

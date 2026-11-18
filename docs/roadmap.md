@@ -20,9 +20,9 @@ Exit met: `results/fiqa-report.md`, `results/fiqa/{rankings,metrics,arms,builds}
 
 The dense arm is local MiniLM, 384 dimensions, HNSW `m=16`, `ef_construct=100`, search `hnsw_ef=128`. Fusion prefetches 200 candidates per leg, then RRF or DBSF.
 
-The dev sweep picked RRF `k=5` with weights 2 : 1. On test the selected fusion scores 0.3788 against dense at 0.3639. The paired gain is `+0.0149`, 95% CI `[-0.0030, +0.0331]`. The interval crosses zero. DBSF scores 0.3806 on test but 0.3581 on dev, so the dev-selected config is the honest one to quote.
+The dev sweep picked RRF `k=5` with weights 2 : 1. On test the selected fusion scores 0.3788 against dense at 0.3618. The paired gain is `+0.0170`, 95% CI `[-0.0013, +0.0353]`. The interval crosses zero. DBSF scores 0.3815 on test but 0.3560 on dev, so the dev-selected config is the honest one to quote.
 
-Exit met: the blog table is in `results/fiqa-report.md`; the draft is `blog/draft.md`.
+Exit met: the blog table is in `results/fiqa-report.md`. The draft `blog/draft.md` is marked SUPERSEDED and must not be quoted.
 
 The old sparse arm was measured with three settings: server-default `avg_len=256`, measured `avg_len`, and aligned tokenization. Measured `avg_len` is the best keyword arm on FiQA at 0.2528. The 1.20 text index is simpler to operate, not a quality upgrade on this dataset.
 
@@ -42,7 +42,7 @@ The shared-filter batch probe was stopped. The release shape is 30k points, six 
 
 ## v1.2.2. Extension transport and cross-engine fusion. Done 2026-11-19.
 
-The DuckDB Qdrant extension (`feat/1.20.2-batch-hybrid-demo`, `ae173be`) runs the same 476 test queries through `qdrant_text` and `qdrant_query`. Text parity is exact: 476/476 top-10 IDs after the score/doc_id tie-break, 4 queries differ only in server order on tied scores, maximum relative score delta 5.77e-08, nDCG 0.2406 on both sides. Dense parity is exact at the server-default `hnsw_ef`: 476/476, maximum relative score delta 2.98e-08. The extension exposes no `hnsw_ef`, so against `qdrant_dense` at `hnsw_ef=128`, 9/476 queries return a different top-10. That is a query-surface gap, not a transport mismatch.
+The DuckDB Qdrant extension (`feat/1.20.2-batch-hybrid-demo`, `ae173be`) runs the same 476 test queries through `qdrant_text` and `qdrant_query`. The binary was built at `ae173be`; the extension repo later moved to `c4d24e5` (CI-only) without a rebuild, so the report cites `ae173be` and records the binary SHA-256. Text parity is exact: 476/476 top-10 IDs after the score/doc_id tie-break, 4 queries differ only in server order on tied scores, maximum relative score delta 5.77e-08, nDCG 0.2406 on both sides. Dense parity is exact at the server-default `hnsw_ef`: 476/476, maximum relative score delta 2.98e-08. The extension exposes no `hnsw_ef`, so against `qdrant_dense` at `hnsw_ef=128`, 9/476 queries return a different top-10. That is a query-surface gap, not a transport mismatch.
 
 `duckdb_fts_qdrant_rrf` fuses one DuckDB FTS leg and one extension Qdrant text leg in one SQL statement, 200 candidates per leg, RRF `k=2`, top 10. It scores 0.2406, the same as both legs on this aligned profile. The both-empty leg case returns 0 rows. No natural one-empty-leg query was found because the aligned tokenizers agree; the SQL is unit-tested for both one-empty-leg directions.
 

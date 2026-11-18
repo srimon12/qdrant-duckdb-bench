@@ -1,3 +1,7 @@
+> **SUPERSEDED 2026-11-19.** Do not quote this draft. It predates the
+> 2026-11-19 full FiQA run on Windows / 12 CPUs / Qdrant 1.20.2 and carries old
+> numbers. Use `results/fiqa-report.md` for any citable value.
+
 # Keyword rank, two engines, one lake
 
 DuckDB 2.0 and Qdrant 1.20.1 on FiQA-2018, from BM25 to VSS to PiPNN.

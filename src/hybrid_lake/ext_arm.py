@@ -460,9 +460,10 @@ def fusion_edge_cases(
     return {
         "cases": cases,
         "note": (
-            "A natural query with only one empty leg was not found: the aligned "
-            "tokenizers agree. The full outer join and the k=2 RRF weights are "
-            "unit-tested; q_absent covers the both-empty case in the fixture."
+            "No natural query with only one empty leg was found because the aligned "
+            "tokenizers agree. Both-empty is measured here; the one-empty cases are "
+            "unit-tested only, including a synthetic Qdrant-empty leg. The fixture's "
+            "q_absent was not run through the extension arm."
         ),
         "passes": all(
             case["rows"] == 0
@@ -572,8 +573,8 @@ def batch_status() -> dict:
     return {
         "status": "pending",
         "reason": (
-            "qdrant_batch is not in this extension build. The batch table is a "
-            "follow-up; the single-query table is not a batch throughput result."
+            "qdrant_batch is missing from the loaded extension build. The batch "
+            "table is not measured; the single-query table is not a batch result."
         ),
     }
 
@@ -665,6 +666,7 @@ def version_facts(path: str | Path, extension_repo: str | Path | None = None) ->
         "mtime": binary.stat().st_mtime if binary.is_file() else None,
         "sha256": _sha256(binary) if binary.is_file() else None,
         "commit": _git_commit(extension_repo) if extension_repo else None,
+        "repo_head": _git_head(extension_repo) if extension_repo else None,
     }
     return facts
 
@@ -675,6 +677,22 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _git_head(repo: str | Path | None) -> str | None:
+    if repo is None:
+        return None
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None
 
 
 def _git_commit(repo: str | Path | None) -> str | None:
