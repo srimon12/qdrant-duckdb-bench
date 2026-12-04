@@ -1,8 +1,15 @@
+ifeq ($(OS),Windows_NT)
+PYTHON ?= .venv/Scripts/python.exe
+else
 PYTHON ?= .venv/bin/python
+endif
 QDRANT_URL ?= http://127.0.0.1:6335
 QDRANT_COMPARE_URL ?= http://127.0.0.1:6336
+QDRANT_GRPC_URL ?= http://127.0.0.1:6338
+QDRANT_EXTENSION ?= ../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension
+QDRANT_EXTENSION_REPO ?= ../duckdb-qdrant-extension
 
-.PHONY: venv up down compare-up compare-down test bench fiqa fiqa-smoke scaling tenants qdrant-probes verify
+.PHONY: venv up down compare-up compare-down test bench fiqa fiqa-smoke fiqa-ext ext-smoke scaling tenants qdrant-probes verify
 
 venv:
 	python3 -m venv .venv
@@ -34,6 +41,17 @@ fiqa: data/fiqa/docs.jsonl
 
 fiqa-smoke: data/fiqa/docs.jsonl
 	PYTHONPATH=src $(PYTHON) -m hybrid_lake.fiqa --qdrant $(QDRANT_URL) --max-docs 1000 --max-queries 50
+
+fiqa-ext: data/fiqa/docs.jsonl
+	PYTHONPATH=src $(PYTHON) -m hybrid_lake.fiqa --qdrant $(QDRANT_URL) \
+		--extension $(QDRANT_EXTENSION) --ext-grpc-url $(QDRANT_GRPC_URL) \
+		--extension-repo $(QDRANT_EXTENSION_REPO)
+
+ext-smoke: data/fiqa/docs.jsonl
+	PYTHONPATH=src $(PYTHON) -m hybrid_lake.fiqa --qdrant $(QDRANT_URL) \
+		--max-docs 1000 --max-queries 50 \
+		--extension $(QDRANT_EXTENSION) --ext-grpc-url $(QDRANT_GRPC_URL) \
+		--extension-repo $(QDRANT_EXTENSION_REPO)
 
 scaling: data/fiqa/docs.jsonl
 	PYTHONPATH=src $(PYTHON) -m hybrid_lake.scaling --qdrant $(QDRANT_URL)

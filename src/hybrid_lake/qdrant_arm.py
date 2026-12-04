@@ -41,6 +41,9 @@ class QdrantStore:
             )
         return version
 
+    def commit(self) -> str:
+        return str(self._json("GET", "/").get("commit", ""))
+
     def create_collection(
         self,
         name: str,
@@ -189,21 +192,37 @@ class QdrantStore:
         timeout: float = 900.0,
         target: int | None = None,
     ) -> float:
+        """Wait for a settled vector index.
+
+        `indexed_vectors_count` mixes dense and sparse slots, so it is only a
+        lower bound. Green status plus an ok optimizer is the completion gate.
+        The REST shape cannot prove each dense slot is indexed separately; a
+        collection that reports green with a half-built dense graph would pass.
+        The count target is an explicit caller value, else the point count.
+        """
         started = time.perf_counter()
         deadline = started + timeout
         points = 0
         indexed = 0
+        status = None
+        optimizer = None
         while time.perf_counter() < deadline:
             result = self._json("GET", f"/collections/{name}").get("result", {})
             points = int(result.get("points_count") or 0)
             indexed = int(result.get("indexed_vectors_count") or 0)
-            wanted = target or points
-            if wanted and indexed >= wanted:
+            status = result.get("status")
+            optimizer = result.get("optimizer_status")
+            optimizer_ok = optimizer == "ok" or (
+                isinstance(optimizer, dict) and "ok" in optimizer
+            )
+            wanted = target if target is not None else points
+            if status == "green" and optimizer_ok and wanted and indexed >= wanted:
                 return time.perf_counter() - started
             time.sleep(0.25)
-        wanted = target or points
         raise QdrantError(
-            f"Collection {name} indexed {indexed}/{wanted} vectors within {timeout:.0f}s"
+            f"Collection {name} not settled: status={status} optimizer={optimizer} "
+            f"indexed={indexed} points={points} target={target or points} "
+            f"within {timeout:.0f}s"
         )
 
     def delete_collection(self, name: str) -> None:

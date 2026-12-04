@@ -12,7 +12,9 @@ from pathlib import Path
 import numpy as np
 
 from hybrid_lake.duck_arm import connect, db_bytes
-from hybrid_lake.profile import DENSE
+from hybrid_lake.profile import DENSE, FUSION
+
+RRF_K = FUSION["rrf_default_k"]
 
 FTS_SQL = """
 PRAGMA create_fts_index(
@@ -64,7 +66,7 @@ dense AS (
 fused AS (
     SELECT
         COALESCE(f.doc_id, d.doc_id) AS doc_id,
-        COALESCE(1.0 / (1 + f.rank), 0.0) + COALESCE(1.0 / (1 + d.rank), 0.0) AS score
+        COALESCE(1.0 / ({rrf_k} + f.rank), 0.0) + COALESCE(1.0 / ({rrf_k} + d.rank), 0.0) AS score
     FROM fts AS f
     FULL OUTER JOIN dense AS d USING (doc_id)
 )
@@ -222,6 +224,7 @@ def _hybrid_query(
         vector=_literal(vector),
         limit=int(limit),
         prefetch=int(prefetch),
+        rrf_k=RRF_K,
     )
     found = con.execute(sql, [text]).fetchall()
     return found, (time.perf_counter() - started) * 1000

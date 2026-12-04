@@ -1,11 +1,13 @@
 services:
   qdrant:
-    image: qdrant/qdrant:v1.20.1
+    image: qdrant/qdrant:v1.20.2
     container_name: hybrid-lake-qdrant
     environment:
       QDRANT__LOG_LEVEL: debug
     ports:
       - "6335:6333"
+      # Host 6334 is taken by the demo Qdrant, so the bench gRPC is 6338.
+      - "6338:6334"
     volumes:
       - qdrant_storage:/qdrant/storage
 

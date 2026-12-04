@@ -85,6 +85,14 @@ def main() -> None:
     assert "Selected. RRF at k=" in report, "report missing selection"
     assert "## Scale probe" in report, "report missing scale probe"
 
+    _verify_fusion(payload, report)
+    _verify_scaling(payload, report)
+    _verify_probes(payload, report)
+    _verify_exact(payload, report)
+    extension = payload.get("extension") or {}
+    if extension.get("status") == "ok":
+        _verify_extension(extension, report, arms, metrics)
+
     tenants = payload.get("tenants")
     if tenants:
         on_disk = json.loads((RESULTS / "tenants.json").read_text())
@@ -98,8 +106,136 @@ def main() -> None:
 
     print(
         f"OK arms={len(payload['arms'])} metrics={sum(row[2] for row in metrics.values())} "
-        f"scale_n={scale['n']} tenants={len(tenants['rows']) if tenants else 0}"
+        f"scale_n={scale['n']} tenants={len(tenants['rows']) if tenants else 0} "
+        f"extension={extension.get('status', 'absent')}"
     )
+
+
+def _verify_fusion(payload: dict, report: str) -> None:
+    fusion = payload.get("fusion") or {}
+    sweep = fusion.get("k_sweep") or []
+    assert sweep, "fusion k sweep missing"
+    for row in sweep:
+        assert f"k={row['k']}" in report, f"report missing RRF k={row['k']}"
+        assert f"{row['ndcg']:.4f}" in report, f"report missing k={row['k']} nDCG"
+    selected = fusion.get("selected") or {}
+    assert selected.get("k") in [row["k"] for row in sweep], "selected k not in the sweep"
+    weights = fusion.get("weight_sweep") or []
+    assert weights, "fusion weight sweep missing"
+    marker = next(
+        (
+            row
+            for row in weights
+            if row["k"] == selected.get("k") and row["weights"] == selected.get("weights")
+        ),
+        None,
+    )
+    assert marker is not None, "selected weights are not in the weight sweep"
+    assert f"{marker['ndcg']:.4f}" in report, "report missing selected weight nDCG"
+
+
+def _verify_scaling(payload: dict, report: str) -> None:
+    scaling = payload.get("scaling")
+    if not scaling:
+        return
+    on_disk = json.loads((RESULTS / "scaling.json").read_text())
+    assert scaling["rows"] == on_disk["rows"], "scaling rows drifted from scaling.json"
+    for row in scaling["rows"]:
+        assert f"{row['docs']:,}" in report, f"report missing {row['docs']} documents"
+        assert f"{row['duckdb']['p95_ms']:.2f} ms" in report, "report missing DuckDB p95"
+        assert f"{row['qdrant']['p95_ms']:.2f} ms" in report, "report missing Qdrant p95"
+
+
+def _verify_probes(payload: dict, report: str) -> None:
+    probes = payload.get("qdrant_probes")
+    if not probes:
+        return
+    on_disk = json.loads((RESULTS / "qdrant-1.20.1.json").read_text())
+    assert probes == on_disk, "probe payload drifted from qdrant-1.20.1.json"
+    results = probes.get("results") or {}
+    if results.get("pipnn"):
+        assert "### PiPNN" in report, "report missing PiPNN section"
+        assert "12." in report or "faster with PiPNN" in report, "report missing PiPNN ratio"
+    if results.get("turbo"):
+        assert "### Turbo8 and Turbo16" in report, "report missing Turbo section"
+
+
+def _verify_exact(payload: dict, report: str) -> None:
+    exact_recall = payload.get("exact_recall")
+    if not exact_recall:
+        return
+    assert "## Dense recall against exact kNN" in report, "report missing exact kNN section"
+    for arm, found in (exact_recall.get("arms") or {}).items():
+        value = found.get("recall_at_k")
+        assert value is not None and 0.0 <= value <= 1.0, f"bad exact recall for {arm}"
+        assert f"{value * 100:.1f}%" in report, f"report missing exact recall for {arm}"
+
+
+def _verify_extension(
+    extension: dict,
+    report: str,
+    arms: dict,
+    metrics: dict,
+) -> None:
+    assert "## Extension transport" in report, "report missing extension section"
+    versions = extension.get("versions") or {}
+    build_commit = versions.get("build_commit")
+    repo_head = versions.get("repo_head")
+    assert build_commit, "extension build_commit missing"
+    assert repo_head, "extension repo_head missing"
+    path = versions.get("path")
+    if path and Path(path).is_file():
+        con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
+        try:
+            con.execute(f"LOAD '{path.replace(chr(39), chr(39) * 2)}'")
+            found = con.execute(
+                "SELECT extension_version FROM duckdb_extensions() "
+                "WHERE extension_name = 'qdrant'"
+            ).fetchone()
+        finally:
+            con.close()
+        assert found and found[0] == build_commit, (
+            f"binary extension_version {found} != build_commit {build_commit}"
+        )
+    assert f"`{build_commit}`" in report, "report missing extension build_commit"
+    assert f"`{repo_head}`" in report, "report missing extension repo_head"
+    parity = extension.get("parity") or {}
+    for name, found in parity.items():
+        assert found["ids_exact"], f"{name} parity ids not exact"
+        assert found["scores_within_tolerance"], f"{name} parity scores out of tolerance"
+        assert (
+            abs(found["ndcg_rest"] - found["ndcg_extension"]) <= 1e-9
+        ), f"{name} parity nDCG differs"
+    overhead = extension.get("overhead") or {}
+    assert overhead.get("single_query"), "extension overhead rows missing"
+    for row in overhead["single_query"]:
+        assert row["samples"] == row["queries"] * overhead["repeats"], (
+            "extension sample count does not match queries x repeats"
+        )
+        assert row["min_ms"] <= row["p50_ms"] <= row["p95_ms"] <= row["max_ms"], (
+            "extension latency spread is inconsistent"
+        )
+        assert f"{row['p50_ms']:.2f} ms" in report, "report missing overhead p50"
+        assert f"{row['p95_ms']:.2f} ms" in report, "report missing overhead p95"
+    batch = extension.get("batch") or {}
+    if batch.get("status") == "ok":
+        limit = int(overhead.get("limit") or 10)
+        for mode in ("text", "dense"):
+            found = batch[mode]
+            assert found["matches_single"], f"batch {mode} rows differ from single-query"
+            assert found["rows"] == found["queries"] * limit, (
+                f"batch {mode} row count is not queries x limit"
+            )
+            assert found["calls"] == 1, f"batch {mode} artifact records more than one call"
+            assert f"{found['total_ms']:.2f} ms" in report, "report missing batch total"
+            assert f"{found['per_query_ms']:.2f} ms" in report, "report missing batch per query"
+    fusion = extension.get("fusion") or {}
+    summary = fusion.get("test") or {}
+    aggregate = metrics.get(("duckdb_fts_qdrant_rrf", "test"))
+    assert aggregate is not None, "fusion arm missing from metrics"
+    assert aggregate[2] == summary["n_queries"], "fusion query count mismatch"
+    assert abs(aggregate[3] - summary["ndcg"]) < 1e-9, "fusion nDCG mismatch"
+    assert ("duckdb_fts_qdrant_rrf", "test") in arms, "fusion arm missing from arms.parquet"
 
 
 def _score_scale(con) -> dict:

@@ -40,22 +40,28 @@ def cli_version() -> str:
 
 def qdrant_image(container: str = "hybrid-lake-qdrant") -> dict:
     facts: dict = {"container": container, "image": None, "digest": None}
+    prefixes = [["docker"]]
+    if os.name == "nt":
+        # Docker runs in WSL on Windows, so the CLI is not on the Windows PATH.
+        prefixes.append(["wsl.exe", "-e", "docker"])
     for key, fmt in (
         ("image", "{{.Config.Image}}"),
         ("digest", "{{index .RepoDigests 0}}"),
     ):
-        try:
-            out = subprocess.run(
-                ["docker", "inspect", "--format", fmt, container],
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if out.returncode == 0:
-            facts[key] = out.stdout.strip()
+        for prefix in prefixes:
+            try:
+                out = subprocess.run(
+                    [*prefix, "inspect", "--format", fmt, container],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if out.returncode == 0 and out.stdout.strip():
+                facts[key] = out.stdout.strip()
+                break
     return facts
 
 

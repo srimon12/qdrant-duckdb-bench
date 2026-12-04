@@ -15,4 +15,4 @@ The assignment uses keyword rules in priority order: mortgage, tax, retirement, 
 
 Read a negative delta as tenant-scoped statistics scoring lower than shard-wide statistics. A positive delta means the global statistics were the distortion. An interval that crosses zero means the split did not separate the two settings.
 
-Build: 57,638 points in 4.8 s, 2.4 KB per point.
+Build: 57,638 points in 10.1 s, 2.5 KB per point.

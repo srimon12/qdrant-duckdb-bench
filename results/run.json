@@ -15,10 +15,10 @@
     "hnsw_m": 0
   },
   "duckdb_python": "2.0.0",
-  "duckdb_cli": "v2.0.0 (Cyanoptera) d54cbbe3df",
-  "qdrant": "1.20.0",
-  "duckdb_fts_seconds": 0.033616708000408835,
-  "qdrant_text_seconds": 0.02047454100284085,
+  "duckdb_cli": "unavailable ([WinError 2] The system cannot find the file specified)",
+  "qdrant": "1.20.2",
+  "duckdb_fts_seconds": 0.0915209999657236,
+  "qdrant_text_seconds": 0.03642969997599721,
   "queries": [
     {
       "query_id": "q_alpha_beta",
