@@ -15,6 +15,7 @@ from pathlib import Path
 
 import duckdb
 
+from hybrid_lake.meta import repo_path
 from hybrid_lake.profile import DENSE, FUSION, PROFILE
 from hybrid_lake.scoring import percentile
 
@@ -660,7 +661,7 @@ def _ext_latencies(
 def version_facts(path: str | Path, extension_repo: str | Path | None = None) -> dict:
     binary = Path(path)
     facts = {
-        "path": str(binary),
+        "path": repo_path(binary),
         "exists": binary.is_file(),
         "bytes": binary.stat().st_size if binary.is_file() else None,
         "mtime": binary.stat().st_mtime if binary.is_file() else None,

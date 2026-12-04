@@ -33,7 +33,14 @@ from hybrid_lake.duck_arm import (
     tokenize,
     write_rankings,
 )
-from hybrid_lake.meta import cli_version, duckdb_version, machine, qdrant_image, utc_now
+from hybrid_lake.meta import (
+    cli_version,
+    duckdb_version,
+    machine,
+    qdrant_image,
+    repo_path,
+    utc_now,
+)
 from hybrid_lake.profile import COLLECTIONS, DENSE, FUSION, TEXT_PROFILES
 from hybrid_lake.qdrant_arm import QdrantStore
 from hybrid_lake.scoring import (
@@ -320,7 +327,7 @@ def run(
         path = RESULTS / filename
         if path.exists():
             payload[key] = json.loads(path.read_text())
-    payload["report_path"] = str(_write_report(payload))
+    payload["report_path"] = repo_path(_write_report(payload))
     (RESULTS / "run.json").write_text(json.dumps(payload, indent=2) + "\n")
     _log(f"wrote {payload['report_path']} in {payload['timing']['total_seconds']:.1f}s")
     return payload

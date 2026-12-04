@@ -70,8 +70,11 @@ says so. Latency is directional, not a service-level result.
 ## 3. Rerun the extension transport arm
 
 The transport arm needs a built `.duckdb_extension` from
-[`duckdb-qdrant-extension`](https://github.com/srimon12/duckdb-qdrant-extension)
-whose build commit matches the DuckDB version, and a gRPC endpoint.
+[`duckdb-qdrant-extension`](https://github.com/srimon12/duckdb-qdrant-extension),
+on branch `feat/1.20.2-batch-hybrid-demo` at commit
+`c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f` (the `repo_head` recorded in the
+run), and a gRPC endpoint. That branch is 4 commits ahead of `main`; the binary
+build commit is `ae173be`.
 
 ```bash
 # in the extension repo, on the branch with qdrant_batch
