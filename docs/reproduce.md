@@ -5,8 +5,11 @@ without reading the source first. It has three paths: verify a printed table,
 rerun the FiQA benchmark, rerun the extension transport arm.
 
 Every number in `results/fiqa-report.md` is generated from
-`results/fiqa/run.json` and the Parquet files beside it. The printed values are
-asserted by `scripts/verify_results.py`, so a table that drifted from its data
+`results/fiqa/run.json` and the Parquet files beside it, apart from the
+tokenizer sample and the Turbo per-row table. `scripts/verify_results.py`
+asserts the printed values for arms, metrics, builds, the fusion sweep,
+scaling, the PiPNN ratio, exact recall, extension parity, overhead, batch and
+fusion, tenants, and score scale, so a covered table that drifted from its data
 fails the check.
 
 ## 1. Verify the tables without rerunning anything (about 1 minute)

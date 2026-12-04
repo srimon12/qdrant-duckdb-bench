@@ -13,7 +13,7 @@ The fixture stays green when the FiQA code changes. The FiQA run is the one the 
 
 DuckDB 2.0 holds the FiQA-2018 corpus, its qrels and the ranking metrics in one file, while Qdrant 1.20.2 scores the same text from outside, so one SQL judge ranks both engines on one table. At aligned tokenizer defaults the keyword arms agree: 0 ID mismatches over the 476 held-out test queries, and nDCG@10 is 0.2406 for both. Fusion is a real gain but not a proven one: dense plus text RRF at `k=2` reaches 0.3733 against 0.3618 for dense alone, and the 95% bootstrap intervals overlap.
 
-Every printed number is asserted against the Parquet rows that produced it, so a table that drifted from its data fails the check.
+Every printed number that the verifier covers is asserted against the artifact that produced it: arms, metrics, builds, the fusion sweep, scaling, the PiPNN ratio, exact recall, extension parity, overhead, batch and fusion, tenants, and score scale. The tokenizer sample and the Turbo per-row table are not checked. A covered table that drifted from its data fails the check.
 
 ## Check it in one command
 
