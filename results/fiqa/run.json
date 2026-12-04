@@ -1513,7 +1513,7 @@
   "extension": {
     "status": "ok",
     "versions": {
-      "path": "<local>\\duckdb-qdrant-extension\\build\\debug\\extension\\qdrant\\qdrant.duckdb_extension",
+      "path": "../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension",
       "exists": true,
       "bytes": 151074798,
       "mtime": 1794996278.522216,
@@ -2777,5 +2777,5 @@
       "turbo_codec": "Not measured. The upload probe measures the full synchronous request path, not the codec. The 2x SIMD claim is a single-vector microbenchmark; this repo did not run a Rust codec bench, so it neither confirms nor refutes it."
     }
   },
-  "report_path": "<local>\\qdrant-duckdb-bench\\results\\fiqa-report.md"
+  "report_path": "results/fiqa-report.md"
 }

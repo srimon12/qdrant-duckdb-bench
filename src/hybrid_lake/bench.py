@@ -16,6 +16,7 @@ from hybrid_lake.duck_arm import (
     search_fts,
     write_rankings,
 )
+from hybrid_lake.meta import repo_path
 from hybrid_lake.profile import COLLECTIONS, PROFILE
 from hybrid_lake.qdrant_arm import (
     QdrantStore,
@@ -134,7 +135,7 @@ def run(qdrant_url: str, corpus: str = "fixture") -> dict:
     (RESULTS / "run.json").write_text(json.dumps(payload, indent=2) + "\n")
     report_path = RESULTS / "v1-report.md"
     report_path.write_text(_markdown(payload))
-    payload["report_path"] = str(report_path)
+    payload["report_path"] = repo_path(report_path)
     return payload
 
 

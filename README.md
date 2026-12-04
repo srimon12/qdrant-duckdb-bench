@@ -9,6 +9,26 @@ Two runs share one bench:
 
 The fixture stays green when the FiQA code changes. The FiQA run is the one the blog quotes.
 
+## What the repo proves
+
+DuckDB 2.0 holds the FiQA-2018 corpus, its qrels and the ranking metrics in one file, while Qdrant 1.20.2 scores the same text from outside, so one SQL judge ranks both engines on one table. At aligned tokenizer defaults the keyword arms agree: 0 ID mismatches over the 476 held-out test queries, and nDCG@10 is 0.2406 for both. Fusion is a real gain but not a proven one: dense plus text RRF at `k=2` reaches 0.3733 against 0.3618 for dense alone, and the 95% bootstrap intervals overlap.
+
+Every printed number is asserted against the Parquet rows that produced it, so a table that drifted from its data fails the check.
+
+## Check it in one command
+
+```bash
+python -m venv .venv && .venv/bin/pip install duckdb && .venv/bin/python scripts/verify_results.py
+```
+
+Expected output:
+
+```text
+OK arms=38 metrics=11400 scale_n=4759 tenants=6 extension=ok
+```
+
+That needs no corpus, no embeddings, no Docker and no Qdrant. On Windows the same three steps use `.venv\Scripts\pip.exe` and `.venv\Scripts\python.exe`. `docs/reproduce.md` is the full path: the rerun, the extension arm, and the claim-to-file map.
+
 ## Run
 
 ```bash
@@ -37,6 +57,8 @@ make fiqa-ext
 `make ext-smoke` runs the same path on `--max-docs 1000 --max-queries 50`. The extension binary must match the DuckDB version and is loaded with `allow_unsigned_extensions`.
 
 `make fiqa` downloads FiQA-2018 on the first run, converts it to the three jsonl files, and embeds the corpus with a local FastEmbed model. The embeddings are cached under `data/fiqa/`; the first run pays the model download and the CPU embedding time.
+
+A first run needs network and no GPU. The FiQA-2018 archive is 17.9 MB from the BEIR mirror and `data/download.py` checks its SHA-256 before extracting. The MiniLM model arrives through FastEmbed. On the 12-CPU host behind the published run, embedding the 57,638 documents took 2,091 s and the benchmark took 1,077 s once that cache existed. Budget an hour for the first `make fiqa` and about 2 GB for `data/fiqa/` plus the Qdrant volume. Values come from `results/fiqa/run.json` (`meta.dense.documents.seconds`, `timing.total_seconds`).
 
 Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQA. Rows live in Parquet next to each report. The row-count probe is `results/fiqa/scaling.md`. The tenant probe is `results/fiqa/tenants.md`. The blog draft is `blog/draft.md`.
 

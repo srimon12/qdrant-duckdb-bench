@@ -228,7 +228,7 @@ Exact cosine top-10 over the same MiniLM vectors for 100 test queries (k=10). Th
 ## Extension transport
 
 Status: `ok`.
-Extension binary: `<local>\duckdb-qdrant-extension\build\debug\extension\qdrant\qdrant.duckdb_extension`.
+Extension binary: `../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension`.
 Extension repo HEAD at run: `c4d24e5b28e29fc39d1fe8dcf839f8fe4210553f` (CI-only commit after the binary build). Binary build: `ae173be` (FIELD4 `extension_version` from `duckdb_extensions()`). Binary SHA-256: `3a070a4b2e3ab0e6`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.0`.
 Functions found: `qdrant_batch`, `qdrant_collection_info`, `qdrant_collections`, `qdrant_context`, `qdrant_discover`, `qdrant_hybrid`, `qdrant_hybrid_text`, `qdrant_query`, `qdrant_recommend`, `qdrant_scroll`, `qdrant_text`, `qdrant_upsert`, `qdrant_upsert_one`.
 

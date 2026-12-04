@@ -6,6 +6,24 @@ import os
 import platform
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def repo_path(path: str | Path) -> str:
+    """Record a path without publishing the local disk layout.
+
+    Paths inside the repo become repo-relative. A path outside it becomes
+    relative to the repo root with `..`, which is the same shape the Makefile
+    uses for the extension checkout. A path on another drive has no relative
+    form, so it becomes a placeholder that keeps the file name only.
+    """
+    try:
+        relative = os.path.relpath(Path(path).resolve(), ROOT)
+    except ValueError:
+        return f"<outside-repo>/{Path(path).name}"
+    return Path(relative).as_posix()
 
 
 def machine() -> dict:
