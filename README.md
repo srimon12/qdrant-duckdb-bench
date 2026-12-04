@@ -40,6 +40,8 @@ make fiqa-ext
 
 Read `results/v1-report.md` for the fixture and `results/fiqa-report.md` for FiQA. Rows live in Parquet next to each report. The row-count probe is `results/fiqa/scaling.md`. The tenant probe is `results/fiqa/tenants.md`. The blog draft is `blog/draft.md`.
 
+`docs/reproduce.md` is the reader's path: verify the printed tables in a minute without rerunning, then rerun FiQA and the extension arm on Windows or POSIX. It also maps each published claim to the file that holds it.
+
 ## Layout
 
 | Path | What it is |
