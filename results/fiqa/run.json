@@ -3025,9 +3025,12 @@
       "value": "general",
       "documents": 31360,
       "fraction": 0.5440854991498664,
-      "positive_qrels": 402,
-      "positive_qrels_total": 1706,
-      "positive_qrel_coverage": 0.23563892145369286
+      "positive_qrels_test": 293,
+      "positive_qrels_total_test": 1279,
+      "positive_qrel_coverage_test": 0.2290852228303362,
+      "positive_qrels_all": 402,
+      "positive_qrels_total_all": 1706,
+      "positive_qrel_coverage_all": 0.23563892145369286
     },
     "prefetch": 200,
     "limit": 10,
@@ -3071,7 +3074,8 @@
         }
       }
     },
-    "note": "The payload filter keeps category=general documents only. Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction. The taxonomy is deterministic, not a customer workload."
+    "note": "The taxonomy is deterministic, not a customer workload.",
+    "collection_points": 57638
   },
   "transport": {
     "generated_at": "2026-12-17T11:32:24.867973+00:00",
@@ -3341,7 +3345,8 @@
           "green_seconds": 0.8174813999994512,
           "indexed_seconds": 0.003530500000124448,
           "memory_resident_bytes": 903344128,
-          "bytes_total": 37162496
+          "bytes_total": 37162496,
+          "memory_resident_delta_bytes": 24125440
         },
         {
           "phase": "update_existing",
@@ -3350,7 +3355,8 @@
           "green_seconds": 0.8061008000004222,
           "indexed_seconds": 0.0,
           "memory_resident_bytes": 860033024,
-          "bytes_total": 39156736
+          "bytes_total": 39156736,
+          "memory_resident_delta_bytes": -19185664
         },
         {
           "phase": "delete",
@@ -3359,7 +3365,8 @@
           "green_seconds": 0.006977900000492809,
           "indexed_seconds": 0.0,
           "memory_resident_bytes": 861425664,
-          "bytes_total": 39156736
+          "bytes_total": 39156736,
+          "memory_resident_delta_bytes": -17793024
         },
         {
           "phase": "reinsert_new_ids",
@@ -3368,11 +3375,15 @@
           "green_seconds": 1.3047680999989097,
           "indexed_seconds": 0.002917199999501463,
           "memory_resident_bytes": 842268672,
-          "bytes_total": 41103872
+          "bytes_total": 41103872,
+          "memory_resident_delta_bytes": -36950016
         }
       ],
       "collection_removed": true,
-      "note": "Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is the Qdrant server process telemetry snapshot, not Docker stats."
+      "note": "Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is a delta against the shared Qdrant server process RSS baseline, not Docker stats and not isolated to the write-load collection.",
+      "memory_resident_baseline_bytes": 879218688,
+      "memory_resident_initial_delta_bytes": 24125440,
+      "memory_scope": "shared Qdrant server process hosting all FiQA collections; not isolated to the write-load collection"
     }
   }
 }

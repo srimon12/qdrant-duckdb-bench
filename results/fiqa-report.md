@@ -245,16 +245,7 @@ The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension parity row above a
 
 ### Overhead
 
-10 warmup queries, then 3 repeats. The numbers are end to end: request construction, RPC, parsing, and row materialization. Python REST is `urllib`, Python native gRPC is `qdrant-client`, and the SQL path is the Rust gRPC client inside the extension. All three rows are compared in the Transport section; no phase split is claimed.
-
-| Path | Arm | Queries | Samples | p50 | p95 | Min | Max |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| python_rest | text | 476 | 1,428 | 5.07 ms | 18.89 ms | 2.73 ms | 36.38 ms |
-| rust_grpc_sql | text | 476 | 1,428 | 44.07 ms | 47.99 ms | 42.93 ms | 51.66 ms |
-| python_rest | dense | 476 | 1,428 | 4.42 ms | 21.50 ms | 3.30 ms | 33.50 ms |
-| rust_grpc_sql | dense | 476 | 1,428 | 47.24 ms | 52.06 ms | 43.36 ms | 71.95 ms |
-| python_grpc | text | 476 | 1,428 | 2.34 ms | 4.69 ms | 1.39 ms | 10.08 ms |
-| python_grpc | dense | 476 | 1,428 | 2.82 ms | 5.72 ms | 1.80 ms | 17.38 ms |
+10 warmup queries, then 3 repeats. The numbers are end to end: request construction, RPC, parsing, and row materialization. Python REST is `urllib`, Python native gRPC is `qdrant-client`, and the SQL path is the Rust gRPC client inside the extension. The single table is in the Transport baselines section below; it is not repeated here. No phase split is claimed.
 
 ### Batch
 
@@ -306,7 +297,7 @@ The exact-kNN table above bounds the dense graph recall. It is not a relevance r
 
 ## Filtered hybrid arm
 
-Payload filter: `category = general` keeps 31,360 documents (54.4% of FiQA). Positive qrel coverage: 402 / 1,706 (23.6%). Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction.
+Payload filter: `category = general` keeps 31,360 documents (54.4% of FiQA). The collection indexes all 57,638 points and applies the payload filter at query time; it is not a filtered-size collection. Positive qrel coverage: test split 293 / 1,279 (22.9%); all qrels 402 / 1,706 (23.6%). Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction.
 
 | Arm | nDCG@10 | Recall@10 | MRR@10 | p50 | p95 |
 | --- | --- | --- | --- | --- | --- |
@@ -318,7 +309,7 @@ The filtered fusion uses the selected query shape: {"rrf": {"k": 5, "weights": [
 
 Unfiltered selected fusion reference: nDCG@10 0.3790, recall@10 0.4533, p50 8.19 ms, p95 26.80 ms.
 
-The payload filter keeps category=general documents only. Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction. The taxonomy is deterministic, not a customer workload.
+The taxonomy is deterministic, not a customer workload.
 
 ## Transport baselines, batch, concurrency, and write load
 
@@ -380,20 +371,20 @@ Fixed query mix: 1/3 text BM25, 1/3 dense hnsw_ef=128, 1/3 dense+text RRF prefet
 
 
 
-Dataset: first FiQA documents with cached MiniLM vectors, 10,000 points, 384d, batch size 256. Points before/after: 10,000 / 10,000. Memory is the Qdrant server process telemetry snapshot, not Docker stats.
+Dataset: first FiQA documents with cached MiniLM vectors, 10,000 points, 384d, batch size 256. Points before/after: 10,000 / 10,000. Memory baseline is 838.5 MB shared Qdrant server process RSS; the initial index delta is +23.0 MB and the end delta is -35.2 MB. This process hosts all FiQA collections, so the RSS numbers are shared-process deltas, not isolated write-load memory.
 
 
 
-| Phase | Points | Seconds | Green | Indexed | Memory resident | Collection bytes |
+| Phase | Points | Seconds | Green | Indexed | RSS delta vs baseline | Collection bytes |
 | --- | --- | --- | --- | --- | --- | --- |
-| initial_upsert | 10,000 | 4.45 s | 0.82 s | 0.00 s | 861.5 MB | 35.4 MB |
-| update_existing | 1,000 | 0.63 s | 0.81 s | 0.00 s | 820.2 MB | 37.3 MB |
-| delete | 1,000 | 0.02 s | 0.01 s | 0.00 s | 821.5 MB | 37.3 MB |
-| reinsert_new_ids | 1,000 | 0.63 s | 1.30 s | 0.00 s | 803.2 MB | 39.2 MB |
+| initial_upsert | 10,000 | 4.45 s | 0.82 s | 0.00 s | +23.0 MB | 35.4 MB |
+| update_existing | 1,000 | 0.63 s | 0.81 s | 0.00 s | -18.3 MB | 37.3 MB |
+| delete | 1,000 | 0.02 s | 0.01 s | 0.00 s | -17.0 MB | 37.3 MB |
+| reinsert_new_ids | 1,000 | 0.63 s | 1.30 s | 0.00 s | -35.2 MB | 39.2 MB |
 
 
 
-Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is the Qdrant server process telemetry snapshot, not Docker stats.
+Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is a delta against the shared Qdrant server process RSS baseline, not Docker stats and not isolated to the write-load collection.
 
 ## What the numbers support
 

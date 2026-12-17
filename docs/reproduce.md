@@ -31,10 +31,10 @@ Expected output:
 OK arms=41 metrics=12828 scale_n=4759 tenants=6 extension=ok
 ```
 
-If the recorded `qdrant.duckdb_extension` is not present or cannot load in the
-current DuckDB, the verifier still checks every non-binary table and skips only
-the binary's `extension_version` read with a note. This works from a fresh
-clone. It does not need the corpus, the embeddings, or Docker.
+The verifier never loads or looks for the extension binary, even when
+`results/fiqa/run.json` records a path. It checks the recorded provenance
+strings and the result artifacts only. This works from a fresh clone. It does
+not need the corpus, the embeddings, Docker, or an extension checkout.
 
 ## 2. Rerun the standalone FiQA benchmark (about 14 minutes, first run longer)
 
@@ -154,12 +154,12 @@ optional and are checked when present.
 | Tenants | `tenants` | asserts rows match `tenants.json` and the CI contains the mean |
 | PiPNN ratio | `qdrant_probes.results.pipnn` | asserts the ratio string when the flag is on |
 | Exact kNN recall | `exact_recall` | asserts the percentage strings appear in the report |
-| Filtered hybrid arm | `filtered` and `qdrant_filtered_*` arms | asserts filtered counts, arms, metrics and printed latencies |
-| Extension parity | `extension.parity.*` | asserts IDs, score tolerance, nDCG equality and matching `hnsw_ef=128` |
+| Filtered hybrid arm | `filtered` and `qdrant_filtered_*` arms | asserts filtered counts, test/all qrel coverage, indexed collection points, arms, metrics and printed latencies |
+| Extension parity | `extension.parity.*` | asserts IDs, score tolerance, nDCG equality, matching `hnsw_ef=128` and 12/476 default-ef differences |
 | Extension overhead and native transport | `transport.single_query` | asserts sample counts, ordering, measurement label and printed values |
 | Batch: one call, row equality, server evidence | `extension.batch`, `transport.batch` | asserts row counts, row equality, calls, printed totals and telemetry delta == 1 |
-| Concurrency | `transport.concurrency` | asserts clients 1/4/16, QPS, p50/p95/p99 ordering and printed values |
-| Write load | `transport.write_load` | asserts phases, printed seconds, memory and bytes |
+| Concurrency | `transport.concurrency` | asserts clients 1/4/16, request counts, zero errors, QPS, p50/p95/p99 ordering and printed values |
+| Write load | `transport.write_load` | asserts phases, printed seconds and bytes, RSS baseline/deltas and shared-process caveat |
 | Cross-engine fusion nDCG | `extension.fusion.test` | asserts the arm exists and nDCG matches to 1e-9 |
 
 One limit is honest and documented: `calls` is a client-written value, so the

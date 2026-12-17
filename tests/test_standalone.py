@@ -88,7 +88,51 @@ print("ok")
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("OK arms=", result.stdout)
-        self.assertNotIn("note: skipped extension binary check", result.stderr)
+        self.assertNotIn("extension", result.stderr.lower())
+
+    def test_core_verify_never_loads_extension_binary(self):
+        source = (ROOT / "scripts" / "verify_results.py").read_text()
+        self.assertNotIn("allow_unsigned_extensions", source)
+        self.assertNotIn("duckdb_extensions", source)
+        self.assertNotIn("LOAD '", source)
+        env = _env_without_extension()
+        code = """
+import duckdb
+import runpy
+
+original = duckdb.connect
+
+class Guarded:
+    def __init__(self, con):
+        self._con = con
+
+    def execute(self, sql, *args, **kwargs):
+        upper = sql.upper()
+        if "LOAD " in upper or "DUCKDB_EXTENSIONS" in upper:
+            raise AssertionError(f"verify attempted extension SQL: {sql}")
+        return self._con.execute(sql, *args, **kwargs)
+
+    def close(self):
+        return self._con.close()
+
+def guarded(*args, **kwargs):
+    config = kwargs.get("config") or {}
+    if config.get("allow_unsigned_extensions") in ("true", True, 1, "1"):
+        raise AssertionError("verify attempted unsigned extension load")
+    return Guarded(original(*args, **kwargs))
+
+duckdb.connect = guarded
+runpy.run_path("scripts/verify_results.py", run_name="__main__")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("OK arms=", result.stdout)
 
     def test_makefile_has_no_sibling_repo_defaults_or_core_extension_args(self):
         text = (ROOT / "Makefile").read_text()

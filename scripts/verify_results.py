@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import statistics
-import sys
 from pathlib import Path
 
 import duckdb
@@ -192,26 +191,6 @@ def _verify_extension(
     repo_head = versions.get("repo_head")
     assert build_commit, "extension build_commit missing"
     assert repo_head, "extension repo_head missing"
-    path = versions.get("path")
-    if path and Path(path).is_file():
-        con = duckdb.connect(config={"allow_unsigned_extensions": "true"})
-        try:
-            con.execute(f"LOAD '{path.replace(chr(39), chr(39) * 2)}'")
-            found = con.execute(
-                "SELECT extension_version FROM duckdb_extensions() "
-                "WHERE extension_name = 'qdrant'"
-            ).fetchone()
-        except Exception as exc:
-            print(
-                f"note: skipped extension binary check: {exc}",
-                file=sys.stderr,
-            )
-        else:
-            assert found and found[0] == build_commit, (
-                f"binary extension_version {found} != build_commit {build_commit}"
-            )
-        finally:
-            con.close()
     assert f"`{build_commit}`" in report, "report missing extension build_commit"
     assert f"`{repo_head}`" in report, "report missing extension repo_head"
     parity = extension.get("parity") or {}
@@ -221,6 +200,12 @@ def _verify_extension(
         assert (
             abs(found["ndcg_rest"] - found["ndcg_extension"]) <= 1e-9
         ), f"{name} parity nDCG differs"
+    dense = parity.get("dense") or {}
+    assert dense.get("rest_params") == "hnsw_ef=128", "dense parity query shape changed"
+    default = dense.get("vs_default") or {}
+    assert default.get("queries") == 476, "dense vs_default query count changed"
+    assert default.get("n_id_mismatches") == 12, "dense vs_default mismatch count changed"
+    assert "12 of 476" in report, "report missing dense vs_default comparison"
     overhead = extension.get("overhead") or {}
     assert overhead.get("single_query"), "extension overhead rows missing"
     for row in overhead["single_query"]:
@@ -264,6 +249,20 @@ def _verify_filtered(payload: dict, report: str, arms: dict, metrics: dict) -> N
     assert "## Filtered hybrid arm" in report, "report missing filtered hybrid section"
     info = filtered.get("filter") or {}
     assert f"{int(info['documents']):,}" in report, "report missing filtered document count"
+    assert "collection indexes all" in report, "report missing indexed-collection clarification"
+    for key, total_key, coverage_key in (
+        ("positive_qrels_test", "positive_qrels_total_test", "positive_qrel_coverage_test"),
+        ("positive_qrels_all", "positive_qrels_total_all", "positive_qrel_coverage_all"),
+    ):
+        assert f"{int(info[key]):,}" in report, f"report missing filtered {key}"
+        assert f"{int(info[total_key]):,}" in report, f"report missing filtered {total_key}"
+        assert f"{info[coverage_key] * 100:.1f}%" in report, (
+            f"report missing filtered {coverage_key}"
+        )
+    assert info["positive_qrels_test"] == 293, "filtered test qrel coverage changed"
+    assert info["positive_qrels_total_test"] == 1279, "filtered test qrel total changed"
+    assert abs(info["positive_qrel_coverage_test"] - 293 / 1279) < 1e-12
+    assert filtered.get("collection_points") == 57638, "filtered collection point count changed"
     for arm_name in (
         "qdrant_filtered_dense",
         "qdrant_filtered_text",
@@ -306,14 +305,21 @@ def _verify_transport(payload: dict, report: str) -> None:
         for key in ("p50_ms", "p95_ms", "min_ms", "max_ms"):
             assert f"{row[key]:.2f} ms" in report, f"report missing transport {key}"
     batch = transport.get("batch") or {}
+    expected_batch = {
+        "python_rest": ("rest", "/points/query/batch"),
+        "python_grpc": ("grpc", "/qdrant.Points/QueryBatch"),
+        "rust_grpc_sql": ("grpc", "/qdrant.Points/QueryBatch"),
+    }
     for mode in ("text", "dense"):
-        for path in ("python_rest", "python_grpc", "rust_grpc_sql"):
+        for path, (protocol, match) in expected_batch.items():
             found = (batch.get(mode) or {}).get(path)
             assert found is not None, f"missing batch row {mode}/{path}"
             assert found["rows"] == found["queries"] * batch["limit"], f"batch row count {mode}/{path}"
             assert found["matches_single"], f"batch rows differ from single {mode}/{path}"
             assert found["calls"] == 1, f"batch calls not one {mode}/{path}"
             evidence = found.get("server_evidence") or {}
+            assert evidence.get("protocol") == protocol, f"batch protocol {mode}/{path}: {evidence}"
+            assert evidence.get("match") == match, f"batch match {mode}/{path}: {evidence}"
             assert evidence.get("delta") == 1, f"batch server evidence {mode}/{path}: {evidence}"
             assert f"{found['total_ms']:.2f} ms" in report, f"report missing batch total {mode}/{path}"
             assert f"{found['per_query_ms']:.2f} ms" in report, f"report missing batch per query {mode}/{path}"
@@ -321,13 +327,25 @@ def _verify_transport(payload: dict, report: str) -> None:
     rows = concurrency.get("rows") or []
     assert [row["clients"] for row in rows] == [1, 4, 16], "concurrency clients mismatch"
     for row in rows:
-        assert row["requests"] > 0 and row["qps"] and row["qps"] > 0
+        assert row["requests"] == row["clients"] * row["requests_per_client"], (
+            "concurrency request count mismatch"
+        )
+        assert row["errors"] == 0, f"concurrency errors for {row['clients']} clients"
+        assert row["qps"] and row["qps"] > 0
         assert row["p50_ms"] <= row["p95_ms"] <= row["p99_ms"], "concurrency spread inconsistent"
         assert f"{row['elapsed_seconds']:.2f} s" in report
         assert f"{row['qps']:.2f}" in report
         for key in ("p50_ms", "p95_ms", "p99_ms"):
             assert f"{row[key]:.2f} ms" in report, f"report missing concurrency {key}"
     writes = transport.get("write_load") or {}
+    baseline = writes.get("memory_resident_baseline_bytes")
+    assert baseline is not None and baseline > 0, "write-load memory baseline missing"
+    assert writes.get("memory_resident_initial_delta_bytes") is not None
+    assert writes.get("memory_resident_delta_bytes") is not None
+    assert "shared Qdrant server process RSS" in report, "report missing shared-process memory caveat"
+    assert _bytes(baseline) in report, "report missing write-load memory baseline"
+    assert _signed_bytes(writes["memory_resident_initial_delta_bytes"]) in report
+    assert _signed_bytes(writes["memory_resident_delta_bytes"]) in report
     phases = writes.get("phases") or []
     assert [phase["phase"] for phase in phases] == [
         "initial_upsert",
@@ -336,10 +354,12 @@ def _verify_transport(payload: dict, report: str) -> None:
         "reinsert_new_ids",
     ], "write-load phases mismatch"
     for phase in phases:
+        delta = phase.get("memory_resident_delta_bytes")
+        assert delta is not None, f"write-load phase missing RSS delta: {phase.get('phase')}"
         assert f"{phase['seconds']:.2f} s" in report
         assert f"{phase['green_seconds']:.2f} s" in report
         assert f"{phase['indexed_seconds']:.2f} s" in report
-        assert _bytes(phase.get("memory_resident_bytes")) in report
+        assert _signed_bytes(delta) in report
         assert _bytes(phase.get("bytes_total")) in report
 
 
@@ -353,6 +373,13 @@ def _bytes(value: float | None) -> str:
             return f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} GB"
+
+
+def _signed_bytes(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    sign = "+" if value >= 0 else "-"
+    return f"{sign}{_bytes(abs(value))}"
 
 
 def _score_scale(con) -> dict:

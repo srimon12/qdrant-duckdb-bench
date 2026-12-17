@@ -20,9 +20,11 @@ on this host.
   `ext_arm` only when `--extension` is explicitly supplied; environment
   variables do not opt a run into the arm. The Makefile has no sibling
   defaults, and only optional `fiqa-ext`, `ext-smoke` and `extras-ext` targets
-  use a user-supplied `QDRANT_EXTENSION`. A standalone test covers core
-  imports, CLI defaults, lazy import, Makefile defaults and
-  `verify_results.py` with no extension env or binary.
+  use a user-supplied `QDRANT_EXTENSION`. `scripts/verify_results.py` never
+  loads or looks for the extension binary; it checks recorded provenance
+  strings and artifacts only. Standalone tests cover core imports, CLI
+  defaults, lazy import, Makefile defaults, guarded verification that fails on
+  any unsigned LOAD attempt, and `verify_results.py` with no extension env.
 - **Qdrant behavior.** 1.20.3 brought sparse/BM25 scan and filter speedups;
   1.20.4 is one bug fix. On the same cached MiniLM vectors, Qdrant dense
   changed from 0.3618 to 0.3670 nDCG@10; the report prints the new numbers and
@@ -60,13 +62,18 @@ on this host.
 - **Concurrency and write load.** Added a fixed query mix at 1/4/16 REST
   clients (30 requests per client) reporting QPS and p50/p95/p99 separately,
   and a 10k-point FiQA-vector maintenance probe measuring initial upsert,
-  existing-point update, delete, reinsert, green/index waits, snapshot bytes
-  and Qdrant telemetry memory footprint.
+  existing-point update, delete, reinsert, green/index waits and snapshot
+  bytes. Memory is reported as baseline plus signed RSS deltas with a
+  shared-process caveat: the Qdrant process hosts all FiQA collections, so
+  these are not isolated write-load memory claims.
 - **Filtered hybrid arm.** Added a deterministic `category=general` payload
-  filter collection (31,360 FiQA docs, 54.4% of corpus; 402/1,706 positive
-  qrels, 23.6% coverage) with filtered dense, filtered text and filtered RRF
-  hybrid arms judged by the same DuckDB judge. Quality drops are reported
-  honestly because filtered-out positives count as misses.
+  filter query on a collection that indexes all 57,638 FiQA points and
+  filters at query time (not a 31,360-point collection). The filter keeps
+  31,360 documents (54.4% of corpus); positive qrel coverage is test split
+  293/1,279 (22.9%) and all qrels 402/1,706 (23.6%). Filtered dense, filtered
+  text and filtered RRF hybrid arms are judged by the same DuckDB judge.
+  Quality drops are reported honestly because filtered-out positives count as
+  misses.
 - **Report provenance.** The report records the Qdrant image digest and commit
   from the live container and the extension footer/SHA/commit. The setup note
   no longer claims a macOS comparison that belonged to an older run.
@@ -76,10 +83,12 @@ on this host.
   runs. `make qdrant-probes` runs only the completed PiPNN and Turbo probes.
   Latency-only extras reuse existing cached FiQA collections, embeddings and
   rankings; the full quality arms were not rerun for these probes.
-- **Verifier.** `verify_results.py` now checks filtered arms, transport
-  baselines, batch server-call evidence, concurrency and write-load tables in
-  addition to the existing tables, and skips only the extension binary version
-  read when the artifact is missing or cannot load in another DuckDB version.
+- **Verifier.** `verify_results.py` never loads the extension binary. It
+  checks filtered arms and test/all qrel coverage, indexed collection point
+  count, transport baselines, batch server-call evidence (protocol, endpoint
+  and delta 1), concurrency request counts and zero errors, write-load RSS
+  baseline/deltas and shared-process caveat, dense default-ef 12/476
+  differences, and all existing tables.
 
 ## Remaining drawbacks and measurement gaps
 
@@ -100,8 +109,8 @@ on this host.
   filters or multi-tenant workloads. The tenant probe remains synthetic.
 - **Write-load scope.** The 10k-point maintenance probe uses cached FiQA
   vectors with synchronous REST calls; it does not measure concurrent writers,
-  compaction under heavy delete load, or optimizer memory beyond telemetry
-  snapshots.
+  compaction under heavy delete load, or isolated memory. RSS deltas are
+  shared-process telemetry snapshots with all FiQA collections loaded.
 - **Fusion and model coverage.** Quality is measured on FiQA only with one
   dense model (`all-MiniLM-L6-v2`). There is no quantization sweep in the main
   quality matrix and no statistical separation for most individual arm pairs.

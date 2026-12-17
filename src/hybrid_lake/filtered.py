@@ -33,6 +33,7 @@ def run(
     query_vector: dict,
     *,
     qrels: list[dict],
+    test_query_ids: set[str] | None = None,
     limit: int = 10,
     prefetch: int = FUSION["prefetch_limit"],
     fusion_query: dict | None = None,
@@ -44,6 +45,12 @@ def run(
     filtered_ids = {doc_id for doc_id, value in categories.items() if value == FILTER_VALUE}
     positive_qrels = [row for row in qrels if row["grade"] > 0]
     positive_in_filter = sum(1 for row in positive_qrels if row["doc_id"] in filtered_ids)
+    test_qrels = (
+        [row for row in positive_qrels if row["query_id"] in test_query_ids]
+        if test_query_ids is not None
+        else []
+    )
+    test_in_filter = sum(1 for row in test_qrels if row["doc_id"] in filtered_ids)
 
     started = time.perf_counter()
     create_seconds = store.create_collection(
@@ -178,9 +185,14 @@ def run(
             "value": FILTER_VALUE,
             "documents": len(filtered_ids),
             "fraction": len(filtered_ids) / len(docs) if docs else None,
-            "positive_qrels": positive_in_filter,
-            "positive_qrels_total": len(positive_qrels),
-            "positive_qrel_coverage": (
+            "positive_qrels_test": test_in_filter,
+            "positive_qrels_total_test": len(test_qrels),
+            "positive_qrel_coverage_test": (
+                test_in_filter / len(test_qrels) if test_qrels else None
+            ),
+            "positive_qrels_all": positive_in_filter,
+            "positive_qrels_total_all": len(positive_qrels),
+            "positive_qrel_coverage_all": (
                 positive_in_filter / len(positive_qrels) if positive_qrels else None
             ),
         },
@@ -188,12 +200,8 @@ def run(
         "limit": limit,
         "fusion_query": fusion_query,
         "build": build,
-        "note": (
-            "The payload filter keeps category=general documents only. Quality is "
-            "judged against the full FiQA qrels, so filtered-out positives count as "
-            "misses by construction. The taxonomy is deterministic, not a customer "
-            "workload."
-        ),
+        "collection_points": int(stats.get("points_count") or 0),
+        "note": "The taxonomy is deterministic, not a customer workload.",
     }
     return meta, rows, build, configs, {}
 

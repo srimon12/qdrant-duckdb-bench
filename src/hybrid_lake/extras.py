@@ -133,6 +133,7 @@ def run(
         pairs,
         query_vector,
         qrels=qrels,
+        test_query_ids=set(split_ids["test"]),
         limit=fiqa.CUTOFF,
         prefetch=FUSION["prefetch_limit"],
         fusion_query=selected_query,

@@ -84,7 +84,7 @@ The FiQA bytes-per-point column uses a REST snapshot of the collection, not `doc
 
 ## Standalone core, opt-in extension arm
 
-The core benchmark is standalone. `make test`, `bench`, `fiqa`, `fiqa-smoke`, `scaling`, `tenants`, `qdrant-probes` and `verify` never look for an extension repo, extension binary, sibling checkout, or gRPC port. `fiqa.py` lazy-imports `ext_arm` only when an explicit `--extension` argument is supplied. Environment variables such as `QDRANT_EXTENSION`, `QDRANT_EXTENSION_REPO` and `QDRANT_GRPC_URL` do not auto-enable the arm; only `fiqa-ext`/`ext-smoke` or an explicit CLI flag do, and those targets require a user-supplied `QDRANT_EXTENSION` path.
+The core benchmark is standalone. `make test`, `bench`, `fiqa`, `fiqa-smoke`, `scaling`, `tenants`, `qdrant-probes` and `verify` never look for an extension repo, extension binary, sibling checkout, or gRPC port. `fiqa.py` lazy-imports `ext_arm` only when an explicit `--extension` argument is supplied. Environment variables such as `QDRANT_EXTENSION`, `QDRANT_EXTENSION_REPO` and `QDRANT_GRPC_URL` do not auto-enable the arm; only `fiqa-ext`/`ext-smoke`/`extras-ext` or an explicit CLI flag do, and those targets require a user-supplied `QDRANT_EXTENSION` path. `scripts/verify_results.py` never loads or looks for the extension binary; it verifies recorded provenance strings and result artifacts only.
 
 ## The extension arm is transport, not a ranker
 
@@ -98,7 +98,7 @@ The new ranker is `duckdb_fts_qdrant_rrf`: one DuckDB FTS leg and one extension 
 
 ## Native baselines and extra probes are separate
 
-Python `qdrant-client==1.20.1` adds a native gRPC baseline beside the existing Python REST `urllib` baseline and the Rust gRPC via SQL path. All single-query rows are end-to-end with the same collection, limit and full payload; no phase split is claimed. Batch compares Python REST `/points/query/batch`, Python native gRPC `QueryBatch` and extension `qdrant_batch`. Concurrency uses a fixed text/dense/RRF mix at 1, 4 and 16 REST clients. Write load uses 10k cached FiQA vectors and reports phases, bytes and telemetry memory. The filtered hybrid arm uses a deterministic category filter and the same judge; filtered-out positives count as misses by construction.
+Python `qdrant-client==1.20.1` adds a native gRPC baseline beside the existing Python REST `urllib` baseline and the Rust gRPC via SQL path. All single-query rows are end-to-end with the same collection, limit and full payload; no phase split is claimed. Batch compares Python REST `/points/query/batch`, Python native gRPC `QueryBatch` and extension `qdrant_batch` with server telemetry request-count evidence. Concurrency uses a fixed text/dense/RRF mix at 1, 4 and 16 REST clients and records errors separately from successful latencies. Write load uses 10k cached FiQA vectors and reports phases, bytes, and RSS baseline plus signed deltas with a shared-process caveat (the Qdrant process hosts all FiQA collections). The filtered hybrid arm queries a collection indexing all 57,638 points with a query-time deterministic category filter and the same judge; filtered-out positives count as misses by construction.
 
 ## Qdrant 1.20.4 is the main version
 

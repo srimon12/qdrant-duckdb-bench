@@ -33,7 +33,10 @@ class RequestDeltaTests(unittest.TestCase):
         after = {
             "grpc": {
                 "responses": {
-                    "/qdrant.Points/QueryBatch": {"0": {"count": 5}},
+                    "/qdrant.Points/QueryBatch": {
+                        "0": {"count": 5},
+                        "13": {"count": 9},
+                    },
                     "/qdrant.Points/Query": {"0": {"count": 50}},
                 }
             }

@@ -428,11 +428,13 @@ def concurrency_probe(
             client = rest_client(url)
             latencies: list[float] = []
             errors = 0
+            attempted = 0
             try:
                 barrier.wait(timeout=30)
                 for index in range(queries_per_client):
                     op = (worker_index * queries_per_client + index) % 3
                     query_id, text = pool[(worker_index * 7 + index) % len(pool)]
+                    attempted += 1
                     started = time.perf_counter()
                     try:
                         _rest_mix_query(
@@ -448,10 +450,11 @@ def concurrency_probe(
                         )
                     except Exception:
                         errors += 1
-                    latencies.append((time.perf_counter() - started) * 1000)
+                    else:
+                        latencies.append((time.perf_counter() - started) * 1000)
             finally:
                 client.close()
-            return {"latencies": latencies, "errors": errors}
+            return {"latencies": latencies, "errors": errors, "attempted": attempted}
 
         started = time.perf_counter()
         with concurrent.futures.ThreadPoolExecutor(max_workers=client_count) as pool_exec:
@@ -459,13 +462,14 @@ def concurrency_probe(
         elapsed = time.perf_counter() - started
         latencies = [value for result in results for value in result["latencies"]]
         errors = sum(result["errors"] for result in results)
+        attempted = sum(result["attempted"] for result in results)
         rows.append(
             {
                 "clients": client_count,
-                "requests": len(latencies),
+                "requests": attempted,
                 "requests_per_client": queries_per_client,
                 "elapsed_seconds": elapsed,
-                "qps": len(latencies) / elapsed if elapsed else None,
+                "qps": attempted / elapsed if elapsed else None,
                 "p50_ms": percentile(latencies, 0.5),
                 "p95_ms": percentile(latencies, 0.95),
                 "p99_ms": percentile(latencies, 0.99),
@@ -663,6 +667,13 @@ def write_load_probe(
     )
     store.delete_collection(collection)
     final_points = int(final_stats.get("points_count") or 0)
+    baseline_resident = baseline_memory.get("resident_bytes") or 0
+    initial_resident = initial_memory.get("resident_bytes") or 0
+    final_resident = final_memory.get("resident_bytes") or 0
+    for phase in phases:
+        phase["memory_resident_delta_bytes"] = (
+            (phase.get("memory_resident_bytes") or 0) - baseline_resident
+        )
     return {
         "collection": collection,
         "dataset": "first FiQA documents with cached MiniLM vectors",
@@ -679,15 +690,16 @@ def write_load_probe(
         "memory_before": baseline_memory,
         "memory_initial": initial_memory,
         "memory_after": final_memory,
-        "memory_resident_delta_bytes": (
-            (final_memory.get("resident_bytes") or 0)
-            - (baseline_memory.get("resident_bytes") or 0)
-        ),
+        "memory_resident_baseline_bytes": baseline_resident,
+        "memory_resident_initial_delta_bytes": initial_resident - baseline_resident,
+        "memory_resident_delta_bytes": final_resident - baseline_resident,
+        "memory_scope": "shared Qdrant server process hosting all FiQA collections; not isolated to the write-load collection",
         "phases": phases,
         "collection_removed": True,
         "note": (
             "Synthetic maintenance on a 10k-point FiQA-vector collection. Times are "
             "synchronous REST client calls; green/indexed are wait times. Memory is "
-            "the Qdrant server process telemetry snapshot, not Docker stats."
+            "a delta against the shared Qdrant server process RSS baseline, not "
+            "Docker stats and not isolated to the write-load collection."
         ),
     }

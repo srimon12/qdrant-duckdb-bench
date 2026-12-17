@@ -186,7 +186,10 @@ def render(payload: dict) -> str:
                 "## Extension transport",
                 "",
                 _extension_note(
-                    payload["extension"], arms, payload.get("exact_recall")
+                    payload["extension"],
+                    arms,
+                    payload.get("exact_recall"),
+                    has_transport=bool(payload.get("transport")),
                 ),
                 "",
             ]
@@ -745,7 +748,13 @@ def _exact_recall_note(exact_recall: dict) -> str:
     )
 
 
-def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> str:
+def _extension_note(
+    extension: dict,
+    arms: dict,
+    exact_recall: dict | None,
+    *,
+    has_transport: bool = False,
+) -> str:
     status = extension.get("status")
     versions = extension.get("versions") or {}
     header = [f"Status: `{status}`."]
@@ -893,14 +902,25 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         f"{_int(overhead.get('repeats'))} repeats. The numbers are end to end: "
         "request construction, RPC, parsing, and row materialization. Python REST "
         "is `urllib`, Python native gRPC is `qdrant-client`, and the SQL path is "
-        "the Rust gRPC client inside the extension. All three rows are compared "
-        "in the Transport section; no phase split is claimed.",
-        "",
-        _table(
-            ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max"],
-            overhead_rows,
+        "the Rust gRPC client inside the extension. "
+        + (
+            "The single table is in the Transport baselines section below; it is not "
+            "repeated here. No phase split is claimed."
+            if has_transport
+            else "No phase split is claimed."
         ),
         "",
+        *(
+            []
+            if has_transport
+            else [
+                _table(
+                    ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max"],
+                    overhead_rows,
+                ),
+                "",
+            ]
+        ),
         "### Batch",
         "",
         "\n".join(batch_text),
@@ -986,6 +1006,7 @@ def _filtered_note(filtered: dict, arms: dict) -> str:
             ]
         )
     unfiltered = arms.get(("qdrant_hybrid_selected", "test"))
+    collection_points = filtered.get("collection_points") or (filtered.get("build") or {}).get("points")
     parts = [
         "Payload filter: `"
         + str(info.get("field"))
@@ -995,12 +1016,21 @@ def _filtered_note(filtered: dict, arms: dict) -> str:
         + _int(info.get("documents"))
         + " documents ("
         + _pct(info.get("fraction"))
-        + " of FiQA). Positive qrel coverage: "
-        + _int(info.get("positive_qrels"))
+        + " of FiQA). The collection indexes all "
+        + _int(collection_points)
+        + " points and applies the payload filter at query time; it is not a filtered-size collection. "
+        "Positive qrel coverage: test split "
+        + _int(info.get("positive_qrels_test"))
         + " / "
-        + _int(info.get("positive_qrels_total"))
+        + _int(info.get("positive_qrels_total_test"))
         + " ("
-        + _pct(info.get("positive_qrel_coverage"))
+        + _pct(info.get("positive_qrel_coverage_test"))
+        + "); all qrels "
+        + _int(info.get("positive_qrels_all"))
+        + " / "
+        + _int(info.get("positive_qrels_total_all"))
+        + " ("
+        + _pct(info.get("positive_qrel_coverage_all"))
         + "). Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction.",
         "",
         _table(
@@ -1128,18 +1158,27 @@ def _transport_note(transport: dict) -> str:
         ]
     )
     writes = transport.get("write_load") or {}
-    write_rows = [
-        [
-            phase.get("phase", ""),
-            _int(phase.get("points")),
-            f"{phase.get('seconds', 0.0):.2f} s",
-            f"{phase.get('green_seconds', 0.0):.2f} s",
-            f"{phase.get('indexed_seconds', 0.0):.2f} s",
-            _bytes(phase.get("memory_resident_bytes")),
-            _bytes(phase.get("bytes_total")),
-        ]
-        for phase in (writes.get("phases") or [])
-    ]
+    baseline = writes.get("memory_resident_baseline_bytes")
+    if baseline is None:
+        baseline = (writes.get("memory_before") or {}).get("resident_bytes")
+    initial_delta = writes.get("memory_resident_initial_delta_bytes")
+    end_delta = writes.get("memory_resident_delta_bytes")
+    write_rows = []
+    for phase in writes.get("phases") or []:
+        delta = phase.get("memory_resident_delta_bytes")
+        if delta is None and baseline is not None:
+            delta = (phase.get("memory_resident_bytes") or 0) - baseline
+        write_rows.append(
+            [
+                phase.get("phase", ""),
+                _int(phase.get("points")),
+                f"{phase.get('seconds', 0.0):.2f} s",
+                f"{phase.get('green_seconds', 0.0):.2f} s",
+                f"{phase.get('indexed_seconds', 0.0):.2f} s",
+                _signed_bytes(delta),
+                _bytes(phase.get("bytes_total")),
+            ]
+        )
     text.extend(
         [
             "",
@@ -1148,11 +1187,22 @@ def _transport_note(transport: dict) -> str:
             f"Dataset: {writes.get('dataset')}, {_int(writes.get('points'))} points, "
             f"{_int(writes.get('dim'))}d, batch size {_int(writes.get('batch_size'))}. "
             f"Points before/after: {_int(writes.get('initial_points'))} / "
-            f"{_int(writes.get('final_points'))}. Memory is the Qdrant server process "
-            "telemetry snapshot, not Docker stats.",
+            f"{_int(writes.get('final_points'))}. Memory baseline is "
+            f"{_bytes(baseline)} shared Qdrant server process RSS; the initial index "
+            f"delta is {_signed_bytes(initial_delta)} and the end delta is "
+            f"{_signed_bytes(end_delta)}. This process hosts all FiQA collections, "
+            "so the RSS numbers are shared-process deltas, not isolated write-load memory.",
             "",
             _table(
-                ["Phase", "Points", "Seconds", "Green", "Indexed", "Memory resident", "Collection bytes"],
+                [
+                    "Phase",
+                    "Points",
+                    "Seconds",
+                    "Green",
+                    "Indexed",
+                    "RSS delta vs baseline",
+                    "Collection bytes",
+                ],
                 write_rows,
             ),
             "",
@@ -1266,6 +1316,13 @@ def _seconds(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:.1f} s"
+
+
+def _signed_bytes(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    sign = "+" if value >= 0 else "-"
+    return f"{sign}{_bytes(abs(value))}"
 
 
 def _bytes(value: float | None) -> str:

@@ -458,7 +458,10 @@ def request_delta(before: dict, after: dict, *, protocol: str, match: str) -> di
             if not endpoint.endswith(match):
                 continue
             for status, value in (statuses or {}).items():
-                if protocol == "grpc" or str(status).startswith("2"):
+                ok = (protocol == "grpc" and str(status) == "0") or (
+                    protocol != "grpc" and str(status).startswith("2")
+                )
+                if ok:
                     found += int((value or {}).get("count") or 0)
         return found
 

@@ -1481,8 +1481,8 @@ def _run_extension(
         split="test",
         hnsw_ef=DENSE["hnsw_ef"],
     )
-    # The extension has no hnsw_ef argument, so parity is measured against the
-    # same REST query shape: server-default ef, same limit and payload.
+    # Dense parity uses the same hnsw_ef=128 REST query shape as qdrant_dense;
+    # the server-default REST comparison is recorded separately as vs_default.
     rest_dense_default = _rest_dense_default(
         store, COLLECTIONS["fiqa_dense"], pairs, query_vector, split="test"
     )
@@ -1618,7 +1618,7 @@ def _rest_dense_default(
     *,
     split: str,
 ) -> list[dict]:
-    """REST dense rows with the extension's query shape: no hnsw_ef params."""
+    """REST dense rows with server-default hnsw_ef for comparison with ef=128."""
     rows = []
     for query_id, _text in pairs:
         points, latency_ms = store.query(
