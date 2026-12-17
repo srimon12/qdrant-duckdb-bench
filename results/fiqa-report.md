@@ -227,11 +227,173 @@ Exact cosine top-10 over the same MiniLM vectors for 100 test queries (k=10). Th
 
 ## Extension transport
 
-Status: `skipped`.
+Status: `ok`.
+Extension binary: `../duckdb-qdrant-extension/build/release/extension/qdrant/qdrant.duckdb_extension`.
+Extension repo HEAD at run: `da7d88be4b105938e88ce7d32c2480b4574866f7`. Binary build: `da7d88b` (FIELD4 `extension_version` from `duckdb_extensions()`). Binary SHA-256: `6932b5b04ea85a70`. gRPC: `http://127.0.0.1:6338`. DuckDB: `2.0.1`.
+Functions found: `qdrant_batch`, `qdrant_collection_info`, `qdrant_collections`, `qdrant_context`, `qdrant_discover`, `qdrant_hybrid`, `qdrant_hybrid_text`, `qdrant_query`, `qdrant_raw_query`, `qdrant_recommend`, `qdrant_scan`, `qdrant_scroll`, `qdrant_text`, `qdrant_upsert`, `qdrant_upsert_one`.
 
-No --extension or QDRANT_EXTENSION. Transport parity was not measured.
+### Parity with REST
 
-No parity, overhead, or fusion claim is made.
+Same test queries, same limit. Text parity asks the extension for `doc_id` only while the REST arm returns the full payload; IDs and scores do not depend on the projected keys. IDs are compared after the bench's tie-break (score descending, doc_id ascending), because Qdrant may return two equal scores in either server order. Scores must stay within 1e-6 relative (absolute below a score of 1); nDCG must match to 1e-9. One f32 ULP at score 20 is about 2e-6, so an absolute 1e-6 check is not a meaningful f32 parity test at that scale.
+
+| Arm | Queries | IDs exact | Server-order tie diffs | Max score delta (relative) | nDCG REST | nDCG extension |
+| --- | --- | --- | --- | --- | --- | --- |
+| text | 476 | yes | 3 | 5.84e-08 | 0.2406 | 0.2406 |
+| dense | 476 | yes | 0 | 2.98e-08 | 0.3670 | 0.3670 |
+
+The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension parity row above also uses `hnsw_ef=128`, so the query shapes match. Against the server-default `hnsw_ef`, 12 of 476 queries return a different top-10. That is a query shape difference, not a transport mismatch.
+
+### Overhead
+
+10 warmup queries, then 3 repeats. The numbers are end to end: request construction, RPC, parsing, and row materialization. Python REST is `urllib`, Python native gRPC is `qdrant-client`, and the SQL path is the Rust gRPC client inside the extension. All three rows are compared in the Transport section; no phase split is claimed.
+
+| Path | Arm | Queries | Samples | p50 | p95 | Min | Max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| python_rest | text | 476 | 1,428 | 5.07 ms | 18.89 ms | 2.73 ms | 36.38 ms |
+| rust_grpc_sql | text | 476 | 1,428 | 44.07 ms | 47.99 ms | 42.93 ms | 51.66 ms |
+| python_rest | dense | 476 | 1,428 | 4.42 ms | 21.50 ms | 3.30 ms | 33.50 ms |
+| rust_grpc_sql | dense | 476 | 1,428 | 47.24 ms | 52.06 ms | 43.36 ms | 71.95 ms |
+| python_grpc | text | 476 | 1,428 | 2.34 ms | 4.69 ms | 1.39 ms | 10.08 ms |
+| python_grpc | dense | 476 | 1,428 | 2.82 ms | 5.72 ms | 1.80 ms | 17.38 ms |
+
+### Batch
+
+Status: `ok`.
+One qdrant_batch call per mode for the whole test set. The serial total is the same rows through the single-query path, not a latency comparison. Text rows match after the score/doc_id tie-break; 3 queries differ only in server tie order.
+
+| Mode | Queries | Calls | Batch total | Batch per query | Same rows |
+| --- | --- | --- | --- | --- | --- |
+| text | 476 | 1 | 203.78 ms | 0.43 ms | yes |
+| dense | 476 | 1 | 182.85 ms | 0.38 ms | yes |
+
+Serial single-query totals (same rows, not a throughput comparison): text 21173.68 ms; dense 21413.49 ms.
+
+### Cross-engine fusion
+
+One SQL statement: DuckDB FTS and the extension's Qdrant text call, 200 candidates per leg, RRF k=2, top 10. This is not Qdrant server-side RRF or DBSF. The legs are shown so the row can be read against them.
+
+| Ranker | Queries | nDCG@10 | Recall@10 | MRR@10 | REST text p95 (reference) |
+| --- | --- | --- | --- | --- | --- |
+| DuckDB FTS + Qdrant text, RRF k=2 | 476 | 0.2406 | 0.2956 | 0.3050 | 18.26 ms |
+
+| Leg | Queries | nDCG@10 |
+| --- | --- | --- |
+| duckdb_fts_aligned | 476 | 0.2406 |
+| ext_qdrant_text | 476 | 0.2406 |
+
+Empty-leg cases: both legs empty -> 0 rows (FTS 0, Qdrant 0). No natural query with only one empty leg was found because the aligned tokenizers agree. Both-empty is measured here; the one-empty cases are unit-tested only, including a synthetic Qdrant-empty leg. The fixture's q_absent was not run through the extension arm.
+
+### Feature gaps
+
+| Area | Extension | Qdrant REST | Status |
+| --- | --- | --- | --- |
+| Setup | qdrant_collections and qdrant_collection_info read only | create collection, payload indexes, aliases | gap: setup stays Python/REST |
+| Writes | thin qdrant_upsert and qdrant_upsert_one, writes disabled by default | point delete, payload update, bulk loader | gap: no delete or payload update |
+| Reads | query, text, hybrid, hybrid_text, recommend, discover, context, scroll, raw_query, typed scan | facet, group_by, formula/boost, MMR, vectors out | gap: facet, group, formula, MMR and vectors-out absent |
+| Query params | hnsw_ef and filter/filter_sql on query surfaces; raw query whitelist is narrow | full REST query body including formula, MMR and lookup_from | partial: hnsw_ef matched; formula/MMR absent |
+| Batch | qdrant_batch: many queries, one query_batch RPC, per-query limit capped at 128 | batch search; this bench does not cap a query at 128 | partial: a per-query limit above 128 is an extension error |
+| Snapshot | absent | snapshot create, list, restore | gap: REST only |
+
+### What not to claim
+
+- One laptop, one shard, one run per configuration. The latency is directional.
+- Transport does not change quality. A parity difference is a bug, not an arm.
+- The cross-engine fusion is not Qdrant server-side RRF or DBSF.
+- Setup, payload indexes, and snapshots still run through Python and REST.
+- Batch is one `qdrant_batch` call per mode, not a throughput result. A per-query `limit` above 128 errors.
+
+The exact-kNN table above bounds the dense graph recall. It is not a relevance result.
+
+## Filtered hybrid arm
+
+Payload filter: `category = general` keeps 31,360 documents (54.4% of FiQA). Positive qrel coverage: 402 / 1,706 (23.6%). Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction.
+
+| Arm | nDCG@10 | Recall@10 | MRR@10 | p50 | p95 |
+| --- | --- | --- | --- | --- | --- |
+| Filtered dense, MiniLM | 0.1064 | 0.1077 | 0.1618 | 6.09 ms | 27.96 ms |
+| Filtered text BM25 | 0.0693 | 0.0736 | 0.1080 | 4.86 ms | 26.80 ms |
+| Filtered dense + text, RRF | 0.1036 | 0.1108 | 0.1543 | 13.09 ms | 33.12 ms |
+
+The filtered fusion uses the selected query shape: {"rrf": {"k": 5, "weights": [2, 1]}}, prefetch 200 per leg, top 10.
+
+Unfiltered selected fusion reference: nDCG@10 0.3790, recall@10 0.4533, p50 8.19 ms, p95 26.80 ms.
+
+The payload filter keeps category=general documents only. Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction. The taxonomy is deterministic, not a customer workload.
+
+## Transport baselines, batch, concurrency, and write load
+
+Python native client: `qdrant-client==1.20.1` over gRPC port `6338`. The Python REST row is the existing `urllib` baseline. All single-query rows are end-to-end (request construction, RPC, parsing and row materialization); no phase split is claimed. All three paths use the same collection, limit 10 and full payload.
+
+
+
+### Single-query transport
+
+
+
+| Path | Arm | Queries | Samples | p50 | p95 | Min | Max | Measurement |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| python_rest | text | 476 | 1,428 | 5.07 ms | 18.89 ms | 2.73 ms | 36.38 ms | end_to_end |
+| rust_grpc_sql | text | 476 | 1,428 | 44.07 ms | 47.99 ms | 42.93 ms | 51.66 ms | end_to_end |
+| python_rest | dense | 476 | 1,428 | 4.42 ms | 21.50 ms | 3.30 ms | 33.50 ms | end_to_end |
+| rust_grpc_sql | dense | 476 | 1,428 | 47.24 ms | 52.06 ms | 43.36 ms | 71.95 ms | end_to_end |
+| python_grpc | text | 476 | 1,428 | 2.34 ms | 4.69 ms | 1.39 ms | 10.08 ms | end_to_end |
+| python_grpc | dense | 476 | 1,428 | 2.82 ms | 5.72 ms | 1.80 ms | 17.38 ms | end_to_end |
+
+
+
+### Batch transport
+
+
+
+One batch request per mode for all 476 test queries, limit 10. Server calls is the delta in Qdrant `/telemetry` request counts across the call (REST `/points/query/batch` or gRPC `/qdrant.Points/QueryBatch`), not a client-written field.
+
+
+
+| Mode | Path | Queries | Calls | Total | Per query | Same rows | Server calls |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| text | python_rest | 476 | 1 | 190.28 ms | 0.40 ms | yes | 1 |
+| text | python_grpc | 476 | 1 | 593.36 ms | 1.25 ms | yes | 1 |
+| text | rust_grpc_sql | 476 | 1 | 203.78 ms | 0.43 ms | yes | 1 |
+| dense | python_rest | 476 | 1 | 333.22 ms | 0.70 ms | yes | 1 |
+| dense | python_grpc | 476 | 1 | 499.10 ms | 1.05 ms | yes | 1 |
+| dense | rust_grpc_sql | 476 | 1 | 182.85 ms | 0.38 ms | yes | 1 |
+
+
+
+### Concurrency
+
+
+
+Fixed query mix: 1/3 text BM25, 1/3 dense hnsw_ef=128, 1/3 dense+text RRF prefetch 200. Client: qdrant-client 1.20.1 REST. 30 requests per client, end-to-end.
+
+
+
+| Clients | Requests | Elapsed | QPS | p50 | p95 | p99 | Errors |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 30 | 0.61 s | 49.47 | 14.19 ms | 52.16 ms | 68.79 ms | 0 |
+| 4 | 120 | 0.39 s | 311.45 | 9.46 ms | 18.65 ms | 29.08 ms | 0 |
+| 16 | 480 | 1.42 s | 338.19 | 38.09 ms | 67.24 ms | 88.85 ms | 0 |
+
+
+
+### Write-load maintenance
+
+
+
+Dataset: first FiQA documents with cached MiniLM vectors, 10,000 points, 384d, batch size 256. Points before/after: 10,000 / 10,000. Memory is the Qdrant server process telemetry snapshot, not Docker stats.
+
+
+
+| Phase | Points | Seconds | Green | Indexed | Memory resident | Collection bytes |
+| --- | --- | --- | --- | --- | --- | --- |
+| initial_upsert | 10,000 | 4.45 s | 0.82 s | 0.00 s | 861.5 MB | 35.4 MB |
+| update_existing | 1,000 | 0.63 s | 0.81 s | 0.00 s | 820.2 MB | 37.3 MB |
+| delete | 1,000 | 0.02 s | 0.01 s | 0.00 s | 821.5 MB | 37.3 MB |
+| reinsert_new_ids | 1,000 | 0.63 s | 1.30 s | 0.00 s | 803.2 MB | 39.2 MB |
+
+
+
+Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is the Qdrant server process telemetry snapshot, not Docker stats.
 
 ## What the numbers support
 
@@ -259,7 +421,7 @@ The tenant probe found no tenant whose 95% interval excluded zero. The switch ch
 - Dense vectors come from a local CPU model. A different embedding model changes the dense and fusion rows.
 - The Qdrant `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its index terms.
 - Fusion parameters were selected on the dev split and reported on the test split. Single arms were not tuned.
-- No concurrency, no quantization, and no pgvector arm in this run. The tenant probe uses a synthetic keyword assignment, not a customer workload.
+- The core quality arms are sequential; concurrency, transport baselines, filtered hybrid and write load are separate extras. No quantization or pgvector arm is in this run. The tenant and filtered category probes use synthetic keyword assignments, not customer workloads.
 
 ## Files
 

@@ -83,6 +83,7 @@ COLLECTIONS = {
     "fiqa_dense": "hybrid_lake_fiqa_dense",
     "fiqa_hybrid": "hybrid_lake_fiqa_hybrid",
     "fiqa_tenants": "hybrid_lake_fiqa_tenants",
+    "fiqa_filtered": "hybrid_lake_fiqa_filtered",
 }
 
 COLLECTION = COLLECTIONS["fixture"]

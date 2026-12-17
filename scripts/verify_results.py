@@ -25,7 +25,8 @@ def main() -> None:
         for row in con.execute(
             """
             SELECT arm, split, n_queries, ndcg, recall, mrr,
-                   build_seconds, bytes_per_point, points, collection
+                   build_seconds, bytes_per_point, points, collection,
+                   p50_ms, p95_ms
             FROM read_parquet(?)
             """,
             [str(RESULTS / "arms.parquet")],
@@ -93,6 +94,8 @@ def main() -> None:
     extension = payload.get("extension") or {}
     if extension.get("status") == "ok":
         _verify_extension(extension, report, arms, metrics)
+    _verify_filtered(payload, report, arms, metrics)
+    _verify_transport(payload, report)
 
     tenants = payload.get("tenants")
     if tenants:
@@ -239,6 +242,10 @@ def _verify_extension(
                 f"batch {mode} row count is not queries x limit"
             )
             assert found["calls"] == 1, f"batch {mode} artifact records more than one call"
+            evidence = found.get("server_evidence") or {}
+            assert evidence.get("delta") == 1, (
+                f"batch {mode} server evidence does not show one call: {evidence}"
+            )
             assert f"{found['total_ms']:.2f} ms" in report, "report missing batch total"
             assert f"{found['per_query_ms']:.2f} ms" in report, "report missing batch per query"
     fusion = extension.get("fusion") or {}
@@ -248,6 +255,104 @@ def _verify_extension(
     assert aggregate[2] == summary["n_queries"], "fusion query count mismatch"
     assert abs(aggregate[3] - summary["ndcg"]) < 1e-9, "fusion nDCG mismatch"
     assert ("duckdb_fts_qdrant_rrf", "test") in arms, "fusion arm missing from arms.parquet"
+
+
+def _verify_filtered(payload: dict, report: str, arms: dict, metrics: dict) -> None:
+    filtered = payload.get("filtered")
+    if not filtered:
+        return
+    assert "## Filtered hybrid arm" in report, "report missing filtered hybrid section"
+    info = filtered.get("filter") or {}
+    assert f"{int(info['documents']):,}" in report, "report missing filtered document count"
+    for arm_name in (
+        "qdrant_filtered_dense",
+        "qdrant_filtered_text",
+        "qdrant_filtered_hybrid",
+    ):
+        row = arms.get((arm_name, "test"))
+        assert row is not None, f"missing filtered arm {arm_name}"
+        aggregate = metrics.get((arm_name, "test"))
+        assert aggregate is not None, f"missing filtered metrics {arm_name}"
+        assert aggregate[2] == row[2], f"filtered count mismatch {arm_name}"
+        for index, name in ((3, "ndcg"), (4, "recall"), (5, "mrr")):
+            assert abs(aggregate[index] - row[index]) < 1e-9, f"filtered {name} mismatch {arm_name}"
+        assert f"{row[3]:.4f}" in report, f"report missing filtered nDCG {arm_name}"
+        assert f"{row[10]:.2f} ms" in report, f"report missing filtered p50 {arm_name}"
+        assert f"{row[11]:.2f} ms" in report, f"report missing filtered p95 {arm_name}"
+
+
+def _verify_transport(payload: dict, report: str) -> None:
+    transport = payload.get("transport")
+    if not transport:
+        return
+    assert "## Transport baselines, batch, concurrency, and write load" in report
+    assert "### Single-query transport" in report
+    assert "### Batch transport" in report
+    assert "### Concurrency" in report
+    assert "### Write-load maintenance" in report
+    client = transport.get("python_client") or {}
+    assert f"{client.get('package')}=={client.get('version')}" in report, "report missing python client version"
+    repeats = transport.get("repeats")
+    assert repeats and repeats >= 3, "transport repeats must be at least 3"
+    single = transport.get("single_query") or []
+    assert {row["path"] for row in single} >= {"python_rest", "python_grpc", "rust_grpc_sql"}
+    assert {row["arm"] for row in single} >= {"text", "dense"}
+    for row in single:
+        assert row["samples"] == row["queries"] * repeats, "single-query sample count mismatch"
+        assert row["min_ms"] <= row["p50_ms"] <= row["p95_ms"] <= row["max_ms"], (
+            "single-query latency spread is inconsistent"
+        )
+        assert row.get("measurement") == "end_to_end"
+        for key in ("p50_ms", "p95_ms", "min_ms", "max_ms"):
+            assert f"{row[key]:.2f} ms" in report, f"report missing transport {key}"
+    batch = transport.get("batch") or {}
+    for mode in ("text", "dense"):
+        for path in ("python_rest", "python_grpc", "rust_grpc_sql"):
+            found = (batch.get(mode) or {}).get(path)
+            assert found is not None, f"missing batch row {mode}/{path}"
+            assert found["rows"] == found["queries"] * batch["limit"], f"batch row count {mode}/{path}"
+            assert found["matches_single"], f"batch rows differ from single {mode}/{path}"
+            assert found["calls"] == 1, f"batch calls not one {mode}/{path}"
+            evidence = found.get("server_evidence") or {}
+            assert evidence.get("delta") == 1, f"batch server evidence {mode}/{path}: {evidence}"
+            assert f"{found['total_ms']:.2f} ms" in report, f"report missing batch total {mode}/{path}"
+            assert f"{found['per_query_ms']:.2f} ms" in report, f"report missing batch per query {mode}/{path}"
+    concurrency = transport.get("concurrency") or {}
+    rows = concurrency.get("rows") or []
+    assert [row["clients"] for row in rows] == [1, 4, 16], "concurrency clients mismatch"
+    for row in rows:
+        assert row["requests"] > 0 and row["qps"] and row["qps"] > 0
+        assert row["p50_ms"] <= row["p95_ms"] <= row["p99_ms"], "concurrency spread inconsistent"
+        assert f"{row['elapsed_seconds']:.2f} s" in report
+        assert f"{row['qps']:.2f}" in report
+        for key in ("p50_ms", "p95_ms", "p99_ms"):
+            assert f"{row[key]:.2f} ms" in report, f"report missing concurrency {key}"
+    writes = transport.get("write_load") or {}
+    phases = writes.get("phases") or []
+    assert [phase["phase"] for phase in phases] == [
+        "initial_upsert",
+        "update_existing",
+        "delete",
+        "reinsert_new_ids",
+    ], "write-load phases mismatch"
+    for phase in phases:
+        assert f"{phase['seconds']:.2f} s" in report
+        assert f"{phase['green_seconds']:.2f} s" in report
+        assert f"{phase['indexed_seconds']:.2f} s" in report
+        assert _bytes(phase.get("memory_resident_bytes")) in report
+        assert _bytes(phase.get("bytes_total")) in report
+
+
+def _bytes(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    units = ["B", "KB", "MB", "GB"]
+    size = float(value)
+    for unit in units:
+        if size < 1024 or unit == units[-1]:
+            return f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
 
 
 def _score_scale(con) -> dict:

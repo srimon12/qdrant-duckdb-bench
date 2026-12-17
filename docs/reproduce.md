@@ -1,16 +1,19 @@
 # Reproduce the published numbers
 
 This file is for a reader who arrived from a post and wants to check a claim
-without reading the source first. It has three paths: verify a printed table,
-rerun the FiQA benchmark, rerun the extension transport arm.
+without reading the source first. The core benchmark is standalone: this repo,
+DuckDB, and the Qdrant REST container. It has two core paths (verify a printed
+table, rerun the FiQA benchmark) and one optional path (rerun the extension
+transport comparison arm and extra probes separately).
 
 Every number in `results/fiqa-report.md` is generated from
 `results/fiqa/run.json` and the Parquet files beside it, apart from the
 tokenizer sample and the Turbo per-row table. `scripts/verify_results.py`
 asserts the printed values for arms, metrics, builds, the fusion sweep,
-scaling, the PiPNN ratio, exact recall, tenants, score scale, and extension
-parity, overhead, batch and fusion when the extension arm is present, so a
-covered table that drifted from its data fails the check.
+scaling, the PiPNN ratio, exact recall, tenants, score scale, extension
+parity, overhead, batch and fusion, filtered arms, transport baselines,
+concurrency, write-load and batch server-call evidence, so a covered table
+that drifted from its data fails the check.
 
 ## 1. Verify the tables without rerunning anything (about 1 minute)
 
@@ -25,24 +28,21 @@ python -m venv .venv
 Expected output:
 
 ```text
-OK arms=35 metrics=9972 scale_n=4759 tenants=6 extension=skipped
+OK arms=41 metrics=12828 scale_n=4759 tenants=6 extension=ok
 ```
 
-The published run skipped the extension transport arm because it had no
-binary built for DuckDB 2.0.1. If `run.json` records extension status `ok`, the
-verifier also checks parity tolerances, overhead spread, batch row counts and
-fusion. It reads the binary's `extension_version` only when the recorded
-`qdrant.duckdb_extension` exists and loads in the current DuckDB; otherwise it
-skips that single binary check with a note.
+If the recorded `qdrant.duckdb_extension` is not present or cannot load in the
+current DuckDB, the verifier still checks every non-binary table and skips only
+the binary's `extension_version` read with a note. This works from a fresh
+clone. It does not need the corpus, the embeddings, or Docker.
 
-This works from a fresh clone. It does not need the corpus, the embeddings, or
-Docker.
-
-## 2. Rerun the FiQA benchmark (about 14 minutes, first run longer)
+## 2. Rerun the standalone FiQA benchmark (about 14 minutes, first run longer)
 
 Prerequisites: Docker, Python 3.12, and about 2 GB of disk for the corpus and
-embeddings. The published 2026-12-17 run took 804.2 s after the corpus and
-embeddings were cached. The first run also downloads and embeds FiQA.
+embeddings. None of the core commands require an extension repo, extension
+binary, sibling path, or gRPC port. The published 2026-12-17 run took 804.2 s
+after the corpus and embeddings were cached. The first run also downloads and
+embeds FiQA.
 
 ```bash
 python -m venv .venv
@@ -85,46 +85,65 @@ directional, not a service-level result. Qdrant 1.20.4 has PiPNN disabled by
 default; the FiQA main run leaves the server default, while the PiPNN probe
 uses a sidecar with `QDRANT__FEATURE_FLAGS__PIPNN_GRAPH_BUILDING=true`.
 
-## 3. Rerun the extension transport arm
+## 3. Optional: rerun the extension arm and extra probes
 
-The published 2026-12-17 run skipped this arm. It needs a built
-`.duckdb_extension` from
-[`duckdb-qdrant-extension`](https://github.com/srimon12/duckdb-qdrant-extension)
-whose DuckDB target is `v2.0.1` (`TARGET_DUCKDB_VERSION=v2.0.1` in the build)
-and whose source supports Qdrant 1.20.4, plus a gRPC endpoint. A binary built
-for DuckDB 2.0.0 fails to load in 2.0.1 with:
-`The file was built specifically for DuckDB version 'v2.0.0' and can only be
-loaded with that version of DuckDB`. The historical 2026-11-19 extension rows
-used DuckDB 2.0.0, Qdrant 1.20.2 and binary build `ae173be`; they are not part
-of the current report.
+This section is separate from the standalone benchmark and is not needed for
+the core results. It needs a user-supplied built `.duckdb_extension` whose
+DuckDB target is `v2.0.1` and whose source supports Qdrant 1.20.4, plus a gRPC
+endpoint. No sibling checkout is assumed; environment variables alone do not
+opt a core run in, and only an explicit `--extension` argument or the optional
+targets enable the arm.
+
+The published 2026-12-17 extension arm used extension PR #4 commit `da7d88b`
+(working tree clean) with `TARGET_DUCKDB_VERSION=v2.0.1`. The release binary
+was built from that committed branch:
 
 ```bash
-# in the extension repo, after its DuckDB 2.0.1 update is available
+# in the extension repository at commit da7d88b
 make configure
-make debug
+make release
 ```
 
-Then, in this repo, after the updated binary or signed repository artifact is
-available:
+Its footer records FIELD4 extension_version `da7d88b`, DuckDB `v2.0.1` and
+`windows_amd64`. Recorded SHA-256:
+`6932b5b04ea85a707f930ff4830839a73da13e9b9b22c137e65ea7686ece443f`.
+
+In this repo, after Qdrant 1.20.4 is running and the main FiQA results exist:
 
 ```bash
-docker compose up -d
-PYTHONPATH=src .venv/Scripts/python.exe -m hybrid_lake.fiqa \
+QDRANT_EXTENSION=/path/to/qdrant.duckdb_extension \
+QDRANT_GRPC_URL=http://127.0.0.1:6338 \
+make extras-ext
+```
+
+Or call the CLI directly:
+
+```bash
+PYTHONPATH=src .venv/Scripts/python.exe -m hybrid_lake.extras \
   --qdrant http://127.0.0.1:6335 \
-  --extension ../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension \
-  --ext-grpc-url http://127.0.0.1:6338 \
-  --extension-repo ../duckdb-qdrant-extension
+  --extension /path/to/qdrant.duckdb_extension \
+  --ext-grpc-url http://127.0.0.1:6338
 PYTHONPATH=src .venv/Scripts/python.exe scripts/verify_results.py
 ```
 
-`make fiqa-ext` and `make ext-smoke` do the same thing. `ext-smoke` runs
-`--max-docs 1000 --max-queries 50` and is the fast check that the binary loads.
+`make extras-ext` reuses the existing FiQA collections, cached embeddings and
+rankings. It attaches the extension parity/overhead/batch/fusion arm, the
+filtered dense+text hybrid arm, the Python native gRPC and REST baselines, the
+batch comparison, the concurrency probe and the 10k-point write-load probe. It
+does not rerun the original quality arms. `--extension-repo` is an optional
+provenance flag; omit it unless you want the checkout HEAD recorded. `make
+fiqa-ext` and `make ext-smoke` are the full and smoke 1000-doc variants; both
+stop if `QDRANT_EXTENSION` is unset. The extension is loaded with
+`allow_unsigned_extensions`.
 
-The extension is loaded with `allow_unsigned_extensions`. A version mismatch
-between the binary and DuckDB is the most common failure; `make debug` against
-DuckDB 2.0.1 or install the signed repository artifact for `v2.0.1`.
+A binary built for DuckDB 2.0.0 fails to load in 2.0.1 with:
+`The file was built specifically for DuckDB version 'v2.0.0' and can only be
+loaded with that version of DuckDB`.
 
 ## 4. Where each published claim lives
+
+These tables cover the standalone core benchmark. Extension and extra rows are
+optional and are checked when present.
 
 | Claim | Table | Checked by |
 | --- | --- | --- |
@@ -135,29 +154,32 @@ DuckDB 2.0.1 or install the signed repository artifact for `v2.0.1`.
 | Tenants | `tenants` | asserts rows match `tenants.json` and the CI contains the mean |
 | PiPNN ratio | `qdrant_probes.results.pipnn` | asserts the ratio string when the flag is on |
 | Exact kNN recall | `exact_recall` | asserts the percentage strings appear in the report |
-| Extension parity, 476/476 IDs | `extension.parity.*` | `_verify_extension` asserts IDs, score tolerance and nDCG equality |
-| Overhead p50/p95/min/max | `extension.overhead.single_query` | asserts sample counts, ordering and printed values |
-| Batch: one call, row equality | `extension.batch` | asserts row counts, row equality, calls and printed totals |
+| Filtered hybrid arm | `filtered` and `qdrant_filtered_*` arms | asserts filtered counts, arms, metrics and printed latencies |
+| Extension parity | `extension.parity.*` | asserts IDs, score tolerance, nDCG equality and matching `hnsw_ef=128` |
+| Extension overhead and native transport | `transport.single_query` | asserts sample counts, ordering, measurement label and printed values |
+| Batch: one call, row equality, server evidence | `extension.batch`, `transport.batch` | asserts row counts, row equality, calls, printed totals and telemetry delta == 1 |
+| Concurrency | `transport.concurrency` | asserts clients 1/4/16, QPS, p50/p95/p99 ordering and printed values |
+| Write load | `transport.write_load` | asserts phases, printed seconds, memory and bytes |
 | Cross-engine fusion nDCG | `extension.fusion.test` | asserts the arm exists and nDCG matches to 1e-9 |
 
-The extension claims apply only when `extension.status` is `ok`. The current
-report has `status: skipped`, so those rows are absent rather than stale.
-
-One limit is honest and documented: `batch.calls` is a value the client writes.
-The verifier can check the row count, the totals and row-set equality, but it
-cannot prove from artifacts that the client did not loop internally.
+One limit is honest and documented: `calls` is a client-written value, so the
+verifier also checks the server-side delta in Qdrant `/telemetry` request counts
+(REST `/points/query/batch` or gRPC `/qdrant.Points/QueryBatch`) and asserts it
+equals 1. The artifacts still cannot prove the server did not internally fan
+out, only that exactly one request reached Qdrant.
 
 ## 5. What you cannot reproduce from this repo
 
-- **Current extension transport results.** Blocked on a binary rebuilt for
-  DuckDB 2.0.1 and Qdrant 1.20.4. The report marks the arm skipped.
-- **Python gRPC overhead arm.** Not run. When the extension arm runs, the split
-  between SQL, client and protocol cost is unknown.
-- **Throughput.** No concurrency was measured.
-- **Qdrant release probes that were skipped.** Cold storage, shard transfer and
-  the codec microbenchmark need hardware this laptop does not have. The
-  shared-filter shape was too expensive for this laptop demo. The report labels
-  each as not measured rather than estimating.
+- **Snapshot create/list/restore and recovery.** Skipped. The extension has
+  no snapshot surface and the REST snapshot path is not benchmarked as a
+  maintenance flow here; only collection-size snapshots are used for bytes.
+- **Shared-filter batch probe.** Skipped because the 30k x 6-vector, 1000-hit
+  release shape was too expensive for this laptop demo.
+- **Python gRPC phase split.** The native gRPC baseline is end-to-end; bind,
+  serialization, RPC and row materialization are not separated.
+- **Throughput at larger scale.** Concurrency is a fixed mix on this host, not
+  a service-level QPS guarantee. Cold storage, shard transfer and the codec
+  microbenchmark need hardware this laptop does not have.
 - **Cross-version or cross-machine comparison.** Compare only runs on the same
   host and versions. The 2026-12-17 refresh changed some Qdrant dense and
   latency numbers relative to the 2026-11-18 1.20.2 run; the report states the

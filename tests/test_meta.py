@@ -10,9 +10,9 @@ class RepoPathTests(unittest.TestCase):
         )
 
     def test_path_outside_repo_keeps_the_file_name_only(self):
-        recorded = repo_path(ROOT.parent / "duckdb-qdrant-extension" / "qdrant.duckdb_extension")
+        recorded = repo_path(ROOT.parent / "external-checkout" / "artifact.duckdb_extension")
         self.assertEqual(
-            recorded, "../duckdb-qdrant-extension/qdrant.duckdb_extension"
+            recorded, "../external-checkout/artifact.duckdb_extension"
         )
         self.assertNotIn("\\", recorded)
 

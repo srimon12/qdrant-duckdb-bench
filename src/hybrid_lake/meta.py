@@ -16,7 +16,7 @@ def repo_path(path: str | Path) -> str:
 
     Paths inside the repo become repo-relative. A path outside it becomes
     relative to the repo root with `..`, which is the same shape the Makefile
-    uses for the extension checkout. A path on another drive has no relative
+    uses for an external checkout. A path on another drive has no relative
     form, so it becomes a placeholder that keeps the file name only.
     """
     try:

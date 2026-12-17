@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import statistics
 import time
 from pathlib import Path
 
 import numpy as np
 
-from hybrid_lake import duckdb_vss, exact, ext_arm
+from hybrid_lake import duckdb_vss, exact
 from hybrid_lake.corpus import Corpus, load, split_queries
 from hybrid_lake.dense import embed_texts
 from hybrid_lake.duck_arm import (
@@ -42,7 +41,7 @@ from hybrid_lake.meta import (
     versions_match,
 )
 from hybrid_lake.profile import COLLECTIONS, DENSE, FUSION, TEXT_PROFILES
-from hybrid_lake.qdrant_arm import QdrantStore
+from hybrid_lake.qdrant_arm import QdrantStore, request_delta
 from hybrid_lake.scoring import (
     assign_ranks,
     bootstrap_mean_ci,
@@ -117,23 +116,29 @@ def _group(rankings: list[dict], arm: str, split: str) -> dict[str, list[dict]]:
     return grouped
 
 
-def main(argv: list[str] | None = None) -> None:
+def parse_args(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(description="FiQA-2018 hybrid bench")
     parser.add_argument("--qdrant", default="http://127.0.0.1:6335")
     parser.add_argument("--corpus", default="fiqa")
     parser.add_argument("--max-docs", type=int)
     parser.add_argument("--max-queries", type=int)
     parser.add_argument("--rebuild-embeddings", action="store_true")
-    parser.add_argument("--extension", default=os.environ.get("QDRANT_EXTENSION"))
     parser.add_argument(
-        "--ext-grpc-url",
-        default=os.environ.get("QDRANT_GRPC_URL", "http://127.0.0.1:6338"),
+        "--extension",
+        default=None,
+        help="Optional path to a built .duckdb_extension; omit for the standalone benchmark.",
     )
+    parser.add_argument("--ext-grpc-url", default="http://127.0.0.1:6338")
     parser.add_argument(
         "--extension-repo",
-        default=os.environ.get("QDRANT_EXTENSION_REPO"),
+        default=None,
+        help="Optional source checkout for extension provenance; never auto-discovered.",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
     payload = run(
         qdrant_url=args.qdrant,
         corpus_name=args.corpus,
@@ -1419,8 +1424,13 @@ def _run_extension(
     if not extension_path:
         return {
             "status": "skipped",
-            "reason": "No --extension or QDRANT_EXTENSION. Transport parity was not measured.",
+            "reason": (
+                "No --extension was supplied. The standalone benchmark ran without "
+                "the optional extension transport arm."
+            ),
         }
+    from hybrid_lake import ext_arm
+
     facts = ext_arm.version_facts(extension_path, extension_repo)
     facts["grpc_url"] = grpc_url
     facts["duckdb"] = duckdb_version()
@@ -1464,7 +1474,12 @@ def _run_extension(
     _assert_parity("text", text_parity)
 
     dense_rows = ext_arm.dense_rows(
-        ext_con, COLLECTIONS["fiqa_dense"], pairs, query_vector, split="test"
+        ext_con,
+        COLLECTIONS["fiqa_dense"],
+        pairs,
+        query_vector,
+        split="test",
+        hnsw_ef=DENSE["hnsw_ef"],
     )
     # The extension has no hnsw_ef argument, so parity is measured against the
     # same REST query shape: server-default ef, same limit and payload.
@@ -1476,13 +1491,11 @@ def _run_extension(
         for row in rankings
         if row["arm"] == "qdrant_dense" and row["split"] == "test"
     ]
-    dense_parity = ext_arm.parity(dense_rows, rest_dense_default, limit=CUTOFF)
-    dense_parity["rest_params"] = "server-default hnsw_ef (no params)"
-    dense_parity["ndcg_rest"] = judge.ndcg(
-        rest_dense_default, "qdrant_dense_default_ef", "test"
-    )
+    dense_parity = ext_arm.parity(dense_rows, rest_dense, limit=CUTOFF)
+    dense_parity["rest_params"] = f"hnsw_ef={DENSE['hnsw_ef']}"
+    dense_parity["ndcg_rest"] = judge.ndcg(rankings, "qdrant_dense", "test")
     dense_parity["ndcg_extension"] = judge.ndcg(dense_rows, "ext_qdrant_dense", "test")
-    dense_parity["vs_ef128"] = ext_arm.parity(dense_rows, rest_dense, limit=CUTOFF)
+    dense_parity["vs_default"] = ext_arm.parity(dense_rows, rest_dense_default, limit=CUTOFF)
     _assert_parity("dense", dense_parity)
 
     ext_arm.connect(extension_path, grpc_url, base=aligned_con)
@@ -1524,9 +1537,11 @@ def _run_extension(
         limit=CUTOFF,
     )
     if "qdrant_batch" in functions["optional"]:
+        before_text = store.request_counts()
         text_batch = ext_arm.batch_rows(
             ext_con, COLLECTIONS["fiqa_text"], pairs, mode="text", limit=CUTOFF
         )
+        after_text = store.request_counts()
         dense_batch = ext_arm.batch_rows(
             ext_con,
             COLLECTIONS["fiqa_dense"],
@@ -1534,17 +1549,32 @@ def _run_extension(
             query_vector,
             mode="dense",
             limit=CUTOFF,
+            hnsw_ef=DENSE["hnsw_ef"],
         )
+        after_dense = store.request_counts()
         batch = {
             "status": "ok",
             "note": (
                 "One qdrant_batch call per mode for the whole test set. The "
                 "serial total is the same rows through the single-query path, not "
                 "a latency comparison. Text rows match after the score/doc_id "
-                "tie-break; 4 queries differ only in server tie order."
+                f"tie-break; {text_parity['n_server_order_mismatches']} queries "
+                "differ only in server tie order."
             ),
-            "text": _batch_summary(text_batch, text_rows),
-            "dense": _batch_summary(dense_batch, dense_rows),
+            "text": _batch_summary(
+                text_batch,
+                text_rows,
+                request_delta(
+                    before_text, after_text, protocol="grpc", match="/qdrant.Points/QueryBatch"
+                ),
+            ),
+            "dense": _batch_summary(
+                dense_batch,
+                dense_rows,
+                request_delta(
+                    after_text, after_dense, protocol="grpc", match="/qdrant.Points/QueryBatch"
+                ),
+            ),
         }
     else:
         batch = ext_arm.batch_status()
@@ -1558,6 +1588,7 @@ def _run_extension(
         "kind": "ext_qdrant_dense",
         "collection": COLLECTIONS["fiqa_dense"],
         "transport": "grpc_sql",
+        "hnsw_ef": DENSE["hnsw_ef"],
     }
     configs["duckdb_fts_qdrant_rrf"] = {
         "kind": "duckdb_fts_qdrant_rrf",
@@ -1614,7 +1645,13 @@ def _rest_dense_default(
     return rows
 
 
-def _batch_summary(batch: dict, single_rows: list[dict]) -> dict:
+def _batch_summary(
+    batch: dict,
+    single_rows: list[dict],
+    server_evidence: dict | None = None,
+) -> dict:
+    from hybrid_lake import ext_arm
+
     return {
         "queries": batch["queries"],
         "calls": batch["calls"],
@@ -1623,6 +1660,7 @@ def _batch_summary(batch: dict, single_rows: list[dict]) -> dict:
         "per_query_ms": batch["per_query_ms"],
         "single_query_serial_ms": ext_arm.query_latency_total(single_rows),
         "matches_single": batch["ranked"] == ext_arm.ranked_map(single_rows),
+        "server_evidence": server_evidence,
     }
 
 
@@ -1652,7 +1690,7 @@ def _caveats() -> list[str]:
         "Dense vectors come from a local CPU model. A different embedding model changes the dense and fusion rows.",
         "The Qdrant `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its index terms.",
         "Fusion parameters were selected on the dev split and reported on the test split. Single arms were not tuned.",
-        "No concurrency, no quantization, and no pgvector arm in this run. The tenant probe uses a synthetic keyword assignment, not a customer workload.",
+        "The core quality arms are sequential; concurrency, transport baselines, filtered hybrid and write load are separate extras. No quantization or pgvector arm is in this run. The tenant and filtered category probes use synthetic keyword assignments, not customer workloads.",
     ]
 
 

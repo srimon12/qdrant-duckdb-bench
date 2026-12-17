@@ -48,7 +48,7 @@ The DuckDB Qdrant extension (`feat/1.20.2-batch-hybrid-demo`) runs the same 476 
 
 Overhead on this host: single-query extension p50 46.62 ms for text and 46.63 ms for dense against 3.59 ms and 4.13 ms for Python REST. One `qdrant_batch` call for 476 text queries took 242.41 ms; dense took 266.15 ms. The batch rows match the single-query rows after the tie-break. Batch is not a throughput claim, and the serial single-query totals are not a latency comparison.
 
-Exact cosine top-10 over the same MiniLM vectors gives qdrant_dense 99.7% and DuckDB VSS 99.5% recall on a 100-query sample in that historical run. The extension is read-only for setup, has no facet/group/formula/MMR/vectors-out, no snapshots, and no `hnsw_ef` knob. These extension numbers are historical; the current 2026-12-17 report has `extension: skipped` pending a rebuilt DuckDB 2.0.1 binary.
+Exact cosine top-10 over the same MiniLM vectors gives qdrant_dense 99.7% and DuckDB VSS 99.5% recall on a 100-query sample in that historical run. These extension numbers are historical; v1.2.4 replaces them with the da7d88b run.
 
 ## v1.2.3. DuckDB 2.0.1 and Qdrant 1.20.4 refresh. Done 2026-12-17.
 
@@ -60,7 +60,15 @@ Latency: DuckDB FTS aligned p95 is 183.05 ms at 57,638 documents; Qdrant text BM
 
 Qdrant 1.20.4 keeps PiPNN disabled by default (the flag has been off by default since 1.20.2). The probe now uses two 1.20.4 sidecars with `QDRANT__FEATURE_FLAGS__PIPNN_GRAPH_BUILDING` explicitly true (6339) or false (6337). With the flag on, the median 100k-vector graph build was 5.21 s against 98.91 s with HNSW, 18.98x faster. Turbo 1.20.4 vs 1.20.0 upload medians were 1236.0 / 1250.9 / 1303.3 us per vector for float32 / turbo16 / turbo8 against 1273.0 / 1257.7 / 1282.3 us on 1.20.0; byte per point was 9.1 / 6.1 / 4.6 KB on both. These are full upload-path timings, not codec timings, and absolute latency is higher than the 2026-11-19 run, so do not compare across runs.
 
-The extension transport arm was not rerun: it needs a binary rebuilt for DuckDB 2.0.1 and Qdrant 1.20.4. The report marks it `skipped`; the 2026-11-19 extension rows above are historical and not citable as current. Audit findings and next measurements are in `docs/audit.md`.
+At that checkpoint the optional extension transport arm was not rerun (completed in v1.2.4): it needs a binary rebuilt for DuckDB 2.0.1 and Qdrant 1.20.4 and is never required by the standalone core benchmark. That checkpoint marked it `skipped`; the 2026-11-19 extension rows above are historical and not citable as current. Audit findings and next measurements are in `docs/audit.md`.
+
+## v1.2.4. Extension arm, native baselines, filtered hybrid, concurrency and write load. Done 2026-12-17.
+
+The optional extension arm ran with the committed release binary from extension PR #4 commit `da7d88b` (FIELD4 `da7d88b`, SHA-256 `6932b5b04ea85a707f930ff4830839a73da13e9b9b22c137e65ea7686ece443f`, DuckDB 2.0.1, Qdrant 1.20.4). Text and dense parity are exact: 476/476 IDs, text max relative score delta 5.84e-08 (3 server-order tie diffs), dense max relative delta 2.98e-08 at matching `hnsw_ef=128`. Against the server default `hnsw_ef`, 12 of 476 dense queries differ in top-10. The cross-engine fusion stays at 0.2406 nDCG@10, the same as both aligned legs.
+
+Transport single-query p50 (476 queries, 10 warmups, 3 repeats, end-to-end): Python REST 5.07 ms text / 4.42 ms dense, Python native gRPC 2.34 ms text / 2.82 ms dense, Rust gRPC through SQL 44.07 ms text / 47.24 ms dense. Batch (476 queries, one call per mode): text REST 190.28 ms, native gRPC 593.36 ms, extension 203.78 ms; dense REST 333.22 ms, native gRPC 499.10 ms, extension 182.85 ms. Every batch path has server telemetry delta 1 for its batch endpoint. Concurrency on a fixed text/dense/hybrid mix: 49.47 QPS at 1 client, 311.45 at 4, 338.19 at 16, with 0 errors. The 10k-point write-load probe measured 4.45 s initial upsert, 0.63 s update of 1,000 existing points, 0.02 s delete of 1,000 and 0.63 s reinsert of 1,000; resident memory was 861.5 MB after the initial index and 803.2 MB at the end (telemetry snapshot).
+
+The filtered `category=general` arm keeps 31,360 documents (54.4%) and 402/1,706 positive qrels (23.6%). Filtered dense 0.1064, filtered text 0.0693, filtered RRF hybrid 0.1036 nDCG@10 against the unfiltered selected fusion 0.3790; filtered-out positives count as misses by construction. This is a mechanism measurement, not a customer workload. Snapshot/restore and shared-filter probes remain skipped with reasons in `docs/audit.md`.
 
 ## v1.3. Tenants. Done 2026-10-23.
 

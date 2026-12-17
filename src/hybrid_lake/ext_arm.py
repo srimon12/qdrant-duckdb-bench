@@ -31,21 +31,21 @@ FEATURE_GAPS = [
     },
     {
         "area": "Writes",
-        "extension": "thin qdrant_upsert and qdrant_upsert_one, frozen",
+        "extension": "thin qdrant_upsert and qdrant_upsert_one, writes disabled by default",
         "rest": "point delete, payload update, bulk loader",
         "status": "gap: no delete or payload update",
     },
     {
         "area": "Reads",
-        "extension": "query, text, hybrid, recommend, discover, context, scroll",
+        "extension": "query, text, hybrid, hybrid_text, recommend, discover, context, scroll, raw_query, typed scan",
         "rest": "facet, group_by, formula/boost, MMR, vectors out",
         "status": "gap: facet, group, formula, MMR and vectors-out absent",
     },
     {
         "area": "Query params",
-        "extension": "qdrant_query has no hnsw_ef argument; server default only",
-        "rest": "per-query params.hnsw_ef",
-        "status": "gap: dense parity is measured at the server default",
+        "extension": "hnsw_ef and filter/filter_sql on query surfaces; raw query whitelist is narrow",
+        "rest": "full REST query body including formula, MMR and lookup_from",
+        "status": "partial: hnsw_ef matched; formula/MMR absent",
     },
     {
         "area": "Batch",
@@ -148,11 +148,15 @@ def dense_rows(
     using: str = "dense",
     payload_fields: str = "doc_id",
     warmup: int = 10,
+    hnsw_ef: int | None = None,
 ) -> list[dict]:
     sql = (
         "SELECT id, score, payload FROM qdrant_query(?, ?::DOUBLE[], ?, '', ?, "
-        "'NaN'::DOUBLE, ?)"
+        "'NaN'::DOUBLE, ?"
     )
+    if hnsw_ef:
+        sql += f", url := '', api_key := '', timeout_secs := 0, hnsw_ef := {int(hnsw_ef)}"
+    sql += ")"
     for query_id, _text in pairs[:warmup]:
         _dense_query(con, sql, collection, query_vectors[query_id], limit, using, payload_fields)
     rows = []
@@ -182,6 +186,7 @@ def batch_rows(
     limit: int = PROFILE["cutoff"],
     using: str = "dense",
     field: str = "text",
+    hnsw_ef: int | None = None,
 ) -> dict:
     """One qdrant_batch call for every query. Returns rows plus call timing."""
     if mode == "text":
@@ -204,8 +209,11 @@ def batch_rows(
         )
         sql = (
             "SELECT query_index, id, score, payload FROM qdrant_batch(?, ?, 'dense', "
-            "?, 'text', ?, ?, ?, '', 'NaN'::DOUBLE, 'doc_id')"
+            "?, 'text', ?, ?, ?, '', 'NaN'::DOUBLE, 'doc_id'"
         )
+        if hnsw_ef:
+            sql += f", filter_sql := '', hnsw_ef := {int(hnsw_ef)}"
+        sql += ")"
         args = [collection, queries, using, PROFILE["bm25_k"], PROFILE["bm25_b"], limit]
     else:
         raise ValueError(mode)
@@ -549,6 +557,7 @@ def _summary(path: str, arm: str, latencies: list[float], queries: int) -> dict:
         "p95_ms": percentile(latencies, 0.95),
         "min_ms": min(latencies) if latencies else None,
         "max_ms": max(latencies) if latencies else None,
+        "measurement": "end_to_end",
     }
 
 
@@ -634,10 +643,12 @@ def _ext_latencies(
             warmup=0,
             limit=limit,
             payload_fields="",
+            hnsw_ef=DENSE["hnsw_ef"],
         )
         sql = (
             "SELECT id, score, payload FROM qdrant_query(?, ?::DOUBLE[], ?, '', "
-            "'dense', 'NaN'::DOUBLE, '')"
+            "'dense', 'NaN'::DOUBLE, '', url := '', api_key := '', timeout_secs := 0, "
+            f"hnsw_ef := {int(DENSE['hnsw_ef'])})"
         )
     values = []
     for _repeat in range(repeats):

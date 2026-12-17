@@ -4,9 +4,9 @@
 
 Grades, nDCG, and the Parquet live in DuckDB. Qdrant never sees the qrels. That split is the product. A later arm (dense, sparse, `vss`, pgvector) only adds ranking rows.
 
-## REST, not qdrant-client
+## REST via urllib for the core arms, qdrant-client only for native baselines
 
-The 1.20 `text` query was probed with curl against the server. The bench sends those bodies with `urllib`. A client release is not on the critical path, and Python 3.14 does not need a second native wheel.
+The 1.20 `text` query was probed with curl against the server. The core FiQA REST arms still send those bodies with `urllib`, so the standalone benchmark does not depend on a client release. `qdrant-client==1.20.1` is installed only for the Python native gRPC/REST baseline and concurrency probe; it does not replace the core REST arms or change their query shapes.
 
 ## In-process DuckDB, CLI only as a version check
 
@@ -30,7 +30,7 @@ On `q_gamma`, `d1` and `d5` tie. Qdrant's raw order put `d5` first on one run an
 
 ## Port 6335
 
-Compose publishes 6335 so a Qdrant the user already runs on 6333 stays up. It publishes gRPC on 6338 because the demo Qdrant owns 6334. `QDRANT_GRPC_URL` points the extension at 6338.
+Compose publishes 6335 so a Qdrant the user already runs on 6333 stays up. It publishes gRPC on 6338 because the demo Qdrant owns 6334. The optional extension targets can use 6338 through `--ext-grpc-url` or `QDRANT_GRPC_URL`; the standalone benchmark never uses gRPC.
 
 ## No blog in this version
 
@@ -82,15 +82,23 @@ The DuckDB-only hybrid is one SQL query with an FTS leg and a VSS leg, `row_numb
 
 The FiQA bytes-per-point column uses a REST snapshot of the collection, not `docker du`. The scale and tenant probes use the same source. A snapshot is portable across Docker hosts, needs no container name, and is one number for the whole collection. DuckDB bytes stay the database file. The two are different objects; do not compare them as if they were the same.
 
+## Standalone core, opt-in extension arm
+
+The core benchmark is standalone. `make test`, `bench`, `fiqa`, `fiqa-smoke`, `scaling`, `tenants`, `qdrant-probes` and `verify` never look for an extension repo, extension binary, sibling checkout, or gRPC port. `fiqa.py` lazy-imports `ext_arm` only when an explicit `--extension` argument is supplied. Environment variables such as `QDRANT_EXTENSION`, `QDRANT_EXTENSION_REPO` and `QDRANT_GRPC_URL` do not auto-enable the arm; only `fiqa-ext`/`ext-smoke` or an explicit CLI flag do, and those targets require a user-supplied `QDRANT_EXTENSION` path.
+
 ## The extension arm is transport, not a ranker
 
 `src/hybrid_lake/ext_arm.py` loads the built `qdrant.duckdb_extension` and runs the same test queries through `qdrant_text` and `qdrant_query`. IDs must match REST at every rank, scores are f32, and nDCG must match to 1e-9. The score check is 1e-6 relative (absolute below a score of 1) because one f32 ULP at a BM25 score of 20 is about 2e-6; an absolute 1e-6 check is not a meaningful f32 test at that scale.
 
-The current 2026-12-17 run has no extension results: it was produced without `--extension` because the binary must target DuckDB 2.0.1. The historical 2026-11-19 parity, overhead, batch and cross-engine fusion rows were measured on DuckDB 2.0.0, Qdrant 1.20.2 and binary build `ae173be`; they are not part of the current report. The arm is pending a rebuilt binary for DuckDB 2.0.1 and Qdrant 1.20.4.
+The current 2026-12-17 run uses the committed release binary built from extension arm branch commit `da7d88b` for DuckDB 2.0.1 and Qdrant 1.20.4 (SHA-256 `6932b5b04ea85a707f930ff4830839a73da13e9b9b22c137e65ea7686ece443f`). Text and dense parity are exact at matching query shapes; dense parity uses `hnsw_ef=128`, the same as the main `qdrant_dense` arm. Against server-default `hnsw_ef`, 12 of 476 dense queries return a different top-10. The extension now exposes `hnsw_ef`, `filter_sql`, `qdrant_raw_query` and typed `qdrant_scan`; setup, delete/payload update, facet/group/formula/MMR/vectors-out and snapshots remain gaps.
 
 The new ranker is `duckdb_fts_qdrant_rrf`: one DuckDB FTS leg and one extension Qdrant text leg in one SQL statement, 200 candidates per leg, RRF `k=2`, top 10. It is not Qdrant server-side RRF or DBSF.
 
-`qdrant_batch` exists in the tested build. One call carries the whole test set, and its rows must match the single-query path. A per-query `limit` above 128 is still an error.
+`qdrant_batch` exists in the tested build. One call carries the whole test set, and its rows must match the single-query path. A per-query `limit` above 128 is still an error. Batch request evidence now comes from the Qdrant `/telemetry` request-count delta, not only a client-written field.
+
+## Native baselines and extra probes are separate
+
+Python `qdrant-client==1.20.1` adds a native gRPC baseline beside the existing Python REST `urllib` baseline and the Rust gRPC via SQL path. All single-query rows are end-to-end with the same collection, limit and full payload; no phase split is claimed. Batch compares Python REST `/points/query/batch`, Python native gRPC `QueryBatch` and extension `qdrant_batch`. Concurrency uses a fixed text/dense/RRF mix at 1, 4 and 16 REST clients. Write load uses 10k cached FiQA vectors and reports phases, bytes and telemetry memory. The filtered hybrid arm uses a deterministic category filter and the same judge; filtered-out positives count as misses by construction.
 
 ## Qdrant 1.20.4 is the main version
 

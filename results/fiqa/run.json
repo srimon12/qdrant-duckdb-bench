@@ -143,7 +143,8 @@
     },
     "smoke": false,
     "max_docs": null,
-    "max_queries": null
+    "max_queries": null,
+    "addons_generated_at": "2026-12-17T11:35:16.899186+00:00"
   },
   "builds": [
     {
@@ -317,6 +318,37 @@
       "dim": 384,
       "hnsw_m": 16,
       "segments": 2
+    },
+    {
+      "collection": "hybrid_lake_fiqa_filtered",
+      "kind": "qdrant_filtered_hybrid",
+      "points": 57638,
+      "build_seconds": 68.68436339999971,
+      "create_seconds": 0.06758350000018254,
+      "index_seconds": 0.06553469999926165,
+      "upsert_seconds": 36.53339950000009,
+      "green_seconds": 30.405430599999818,
+      "indexed_seconds": 0.0029071999997540843,
+      "bytes_total": 218527232,
+      "bytes_per_point": 3791.3743016759777,
+      "bytes_source": "snapshot",
+      "text_profile": "aligned",
+      "dense_model": "sentence-transformers/all-MiniLM-L6-v2",
+      "dim": 384,
+      "hnsw_m": 16,
+      "segments": 2,
+      "sparse_options": {
+        "filter": {
+          "must": [
+            {
+              "key": "category",
+              "match": {
+                "value": "general"
+              }
+            }
+          ]
+        }
+      }
     }
   ],
   "arms": [
@@ -1035,6 +1067,29 @@
       }
     },
     {
+      "arm": "ext_qdrant_dense",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.3669818205158454,
+      "ndcg_low": 0.3345731992546104,
+      "ndcg_high": 0.3966375520606321,
+      "recall": 0.43003618113912234,
+      "mrr": 0.4478207949846605,
+      "p50_ms": 44.070849999116035,
+      "p95_ms": 48.17624999986947,
+      "build_seconds": 32.18321830000059,
+      "bytes_per_point": 3372.868177244179,
+      "bytes_total": 194405376,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_dense",
+      "config": {
+        "kind": "ext_qdrant_dense",
+        "collection": "hybrid_lake_fiqa_dense",
+        "transport": "grpc_sql",
+        "hnsw_ef": 128
+      }
+    },
+    {
       "arm": "qdrant_dense",
       "split": "test",
       "n_queries": 476,
@@ -1176,6 +1231,28 @@
       }
     },
     {
+      "arm": "ext_qdrant_text",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.24061692245967686,
+      "ndcg_low": 0.21169403027817296,
+      "ndcg_high": 0.26656765089868345,
+      "recall": 0.2956282513005202,
+      "mrr": 0.3049853274643191,
+      "p50_ms": 44.03505000027508,
+      "p95_ms": 47.804000000724045,
+      "build_seconds": 9.39596690000053,
+      "bytes_per_point": 2463.5391928935774,
+      "bytes_total": 141993472,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_text",
+      "config": {
+        "kind": "ext_qdrant_text",
+        "collection": "hybrid_lake_fiqa_text",
+        "transport": "grpc_sql"
+      }
+    },
+    {
       "arm": "qdrant_text",
       "split": "test",
       "n_queries": 476,
@@ -1214,6 +1291,135 @@
       "collection": "duckdb_aligned",
       "config": {
         "kind": "duckdb_fts",
+        "text_profile": "aligned"
+      }
+    },
+    {
+      "arm": "duckdb_fts_qdrant_rrf",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.2405917891850613,
+      "ndcg_low": 0.21166889700355737,
+      "ndcg_high": 0.26654251762406783,
+      "recall": 0.2956282513005202,
+      "mrr": 0.3049853274643191,
+      "p50_ms": 122.26709999958985,
+      "p95_ms": 180.13039999914326,
+      "build_seconds": 9.39596690000053,
+      "bytes_per_point": 2463.5391928935774,
+      "bytes_total": 141993472,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_text",
+      "config": {
+        "kind": "duckdb_fts_qdrant_rrf",
+        "collection": "hybrid_lake_fiqa_text",
+        "prefetch": 200,
+        "rrf_k": 2,
+        "transport": "grpc_sql"
+      }
+    },
+    {
+      "arm": "qdrant_filtered_dense",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.10638016841275232,
+      "ndcg_low": 0.08456266106113267,
+      "ndcg_high": 0.12816750089033835,
+      "recall": 0.10774809923969587,
+      "mrr": 0.16182556355875685,
+      "p50_ms": 6.088500000259955,
+      "p95_ms": 27.958524999576184,
+      "build_seconds": 68.68436339999971,
+      "bytes_per_point": 3791.3743016759777,
+      "bytes_total": 218527232,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_filtered",
+      "config": {
+        "kind": "qdrant_dense",
+        "collection": "hybrid_lake_fiqa_filtered",
+        "filter": {
+          "must": [
+            {
+              "key": "category",
+              "match": {
+                "value": "general"
+              }
+            }
+          ]
+        },
+        "hnsw_ef": 128
+      }
+    },
+    {
+      "arm": "qdrant_filtered_hybrid",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.10360014211036929,
+      "ndcg_low": 0.0827263244575628,
+      "ndcg_high": 0.12444963474849328,
+      "recall": 0.11079931972789114,
+      "mrr": 0.15426003734827265,
+      "p50_ms": 13.087999999697786,
+      "p95_ms": 33.117449999281234,
+      "build_seconds": 68.68436339999971,
+      "bytes_per_point": 3791.3743016759777,
+      "bytes_total": 218527232,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_filtered",
+      "config": {
+        "kind": "fusion",
+        "collection": "hybrid_lake_fiqa_filtered",
+        "filter": {
+          "must": [
+            {
+              "key": "category",
+              "match": {
+                "value": "general"
+              }
+            }
+          ]
+        },
+        "prefetch": "text",
+        "query": {
+          "rrf": {
+            "k": 5,
+            "weights": [
+              2,
+              1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "arm": "qdrant_filtered_text",
+      "split": "test",
+      "n_queries": 476,
+      "ndcg": 0.069257560420411,
+      "ndcg_low": 0.05235500541216473,
+      "ndcg_high": 0.08637442560910008,
+      "recall": 0.07357776443910898,
+      "mrr": 0.10798819527811124,
+      "p50_ms": 4.855850000240025,
+      "p95_ms": 26.798174998930335,
+      "build_seconds": 68.68436339999971,
+      "bytes_per_point": 3791.3743016759777,
+      "bytes_total": 218527232,
+      "points": 57638,
+      "collection": "hybrid_lake_fiqa_filtered",
+      "config": {
+        "kind": "qdrant_text",
+        "collection": "hybrid_lake_fiqa_filtered",
+        "filter": {
+          "must": [
+            {
+              "key": "category",
+              "match": {
+                "value": "general"
+              }
+            }
+          ]
+        },
         "text_profile": "aligned"
       }
     }
@@ -1443,8 +1649,563 @@
     "note": "This is graph recall against exact cosine neighbours, not relevance. It says how much of the dense top-10 is approximation."
   },
   "extension": {
-    "status": "skipped",
-    "reason": "No --extension or QDRANT_EXTENSION. Transport parity was not measured."
+    "status": "ok",
+    "versions": {
+      "path": "../duckdb-qdrant-extension/build/release/extension/qdrant/qdrant.duckdb_extension",
+      "exists": true,
+      "bytes": 4948502,
+      "mtime": 1797505918.4443295,
+      "sha256": "6932b5b04ea85a707f930ff4830839a73da13e9b9b22c137e65ea7686ece443f",
+      "build_commit": "da7d88b",
+      "repo_head": "da7d88be4b105938e88ce7d32c2480b4574866f7",
+      "grpc_url": "http://127.0.0.1:6338",
+      "duckdb": "2.0.1"
+    },
+    "functions": {
+      "required": [
+        "qdrant_query",
+        "qdrant_text"
+      ],
+      "optional": [
+        "qdrant_batch",
+        "qdrant_hybrid_text"
+      ],
+      "missing_required": [],
+      "all": [
+        "qdrant_batch",
+        "qdrant_collection_info",
+        "qdrant_collections",
+        "qdrant_context",
+        "qdrant_discover",
+        "qdrant_hybrid",
+        "qdrant_hybrid_text",
+        "qdrant_query",
+        "qdrant_raw_query",
+        "qdrant_recommend",
+        "qdrant_scan",
+        "qdrant_scroll",
+        "qdrant_text",
+        "qdrant_upsert",
+        "qdrant_upsert_one"
+      ]
+    },
+    "parity": {
+      "text": {
+        "queries": 476,
+        "rows_compared": 4760,
+        "limit": 10,
+        "id_mismatches": [],
+        "n_id_mismatches": 0,
+        "n_server_order_mismatches": 3,
+        "server_order_queries": [
+          "1670",
+          "3759",
+          "5549"
+        ],
+        "max_score_delta": 1.9006347642402943e-06,
+        "max_relative_score_delta": 5.836269803143872e-08,
+        "score_tolerance": 1e-06,
+        "score_tolerance_kind": "relative to max(1, |REST score|); one f32 ULP at score 20 is about 2e-6",
+        "ids_exact": true,
+        "scores_within_tolerance": true,
+        "ndcg_rest": 0.24061692245967686,
+        "ndcg_extension": 0.24061692245967686
+      },
+      "dense": {
+        "queries": 476,
+        "rows_compared": 4760,
+        "limit": 10,
+        "id_mismatches": [],
+        "n_id_mismatches": 0,
+        "n_server_order_mismatches": 0,
+        "server_order_queries": [],
+        "max_score_delta": 2.9792785682936085e-08,
+        "max_relative_score_delta": 2.9792785682936085e-08,
+        "score_tolerance": 1e-06,
+        "score_tolerance_kind": "relative to max(1, |REST score|); one f32 ULP at score 20 is about 2e-6",
+        "ids_exact": true,
+        "scores_within_tolerance": true,
+        "rest_params": "hnsw_ef=128",
+        "ndcg_rest": 0.3669818205158454,
+        "ndcg_extension": 0.3669818205158454,
+        "vs_default": {
+          "queries": 476,
+          "rows_compared": 4747,
+          "limit": 10,
+          "id_mismatches": [
+            {
+              "query_id": "104",
+              "extension": [
+                "80220",
+                "428552",
+                "575869",
+                "121798",
+                "239064",
+                "454526",
+                "458993",
+                "408537",
+                "290887",
+                "205068"
+              ],
+              "rest": [
+                "80220",
+                "428552",
+                "575869",
+                "121798",
+                "239064",
+                "454526",
+                "458993",
+                "290887",
+                "401993",
+                "330634"
+              ]
+            },
+            {
+              "query_id": "10845",
+              "extension": [
+                "191588",
+                "327984",
+                "54278",
+                "235271",
+                "46511",
+                "331295",
+                "294625",
+                "278387",
+                "15539",
+                "161130"
+              ],
+              "rest": [
+                "191588",
+                "327984",
+                "54278",
+                "235271",
+                "46511",
+                "294625",
+                "278387",
+                "15539",
+                "161130",
+                "274683"
+              ]
+            },
+            {
+              "query_id": "2593",
+              "extension": [
+                "523523",
+                "38038",
+                "100593",
+                "528132",
+                "192589",
+                "156716",
+                "424571",
+                "145789",
+                "166239",
+                "408027"
+              ],
+              "rest": [
+                "523523",
+                "100593",
+                "528132",
+                "192589",
+                "156716",
+                "424571",
+                "145789",
+                "166239",
+                "408027",
+                "135807"
+              ]
+            },
+            {
+              "query_id": "3405",
+              "extension": [
+                "46791",
+                "506755",
+                "230566",
+                "507107",
+                "192083",
+                "369773",
+                "334379",
+                "264068",
+                "495467",
+                "358661"
+              ],
+              "rest": [
+                "46791",
+                "506755",
+                "230566",
+                "507107",
+                "192083",
+                "369773",
+                "334379",
+                "264068",
+                "495467",
+                "365603"
+              ]
+            },
+            {
+              "query_id": "4504",
+              "extension": [
+                "272174",
+                "2981",
+                "423745",
+                "102029",
+                "65006",
+                "82627",
+                "304398",
+                "498723",
+                "546538",
+                "451782"
+              ],
+              "rest": [
+                "272174",
+                "2981",
+                "423745",
+                "102029",
+                "65006",
+                "82627",
+                "498723",
+                "546538",
+                "451782",
+                "51182"
+              ]
+            },
+            {
+              "query_id": "4785",
+              "extension": [
+                "37517",
+                "229582",
+                "189680",
+                "549432",
+                "432805",
+                "474835",
+                "162456",
+                "583646",
+                "500288",
+                "479752"
+              ],
+              "rest": [
+                "229582",
+                "189680",
+                "549432",
+                "432805",
+                "474835",
+                "162456",
+                "583646",
+                "500288",
+                "479752",
+                "231268"
+              ]
+            },
+            {
+              "query_id": "5080",
+              "extension": [
+                "551764",
+                "211767",
+                "589718",
+                "414429",
+                "198468",
+                "303602",
+                "32092",
+                "13596",
+                "487205",
+                "514003"
+              ],
+              "rest": [
+                "551764",
+                "211767",
+                "589718",
+                "198468",
+                "303602",
+                "32092",
+                "13596",
+                "487205",
+                "514003",
+                "384751"
+              ]
+            },
+            {
+              "query_id": "5710",
+              "extension": [
+                "399738",
+                "217473",
+                "540919",
+                "521026",
+                "309969",
+                "227733",
+                "122081",
+                "25857",
+                "543691",
+                "227364"
+              ],
+              "rest": [
+                "399738",
+                "217473",
+                "540919",
+                "521026",
+                "309969",
+                "227733",
+                "122081",
+                "25857",
+                "543691",
+                "534323"
+              ]
+            },
+            {
+              "query_id": "6467",
+              "extension": [
+                "88813",
+                "236415",
+                "240744",
+                "228889",
+                "168796",
+                "203873",
+                "368348",
+                "318937",
+                "442005",
+                "463831"
+              ],
+              "rest": [
+                "88813",
+                "236415",
+                "240744",
+                "228889",
+                "168796",
+                "203873",
+                "368348",
+                "318937",
+                "442005",
+                "303724"
+              ]
+            },
+            {
+              "query_id": "6832",
+              "extension": [
+                "471782",
+                "272807",
+                "566392",
+                "229546",
+                "365462",
+                "214944",
+                "45519",
+                "271243",
+                "196997",
+                "96851"
+              ],
+              "rest": [
+                "471782",
+                "272807",
+                "566392",
+                "229546",
+                "365462",
+                "214944",
+                "45519",
+                "196997",
+                "96851",
+                "518079"
+              ]
+            }
+          ],
+          "n_id_mismatches": 12,
+          "n_server_order_mismatches": 0,
+          "server_order_queries": [],
+          "max_score_delta": 2.9792785682936085e-08,
+          "max_relative_score_delta": 2.9792785682936085e-08,
+          "score_tolerance": 1e-06,
+          "score_tolerance_kind": "relative to max(1, |REST score|); one f32 ULP at score 20 is about 2e-6",
+          "ids_exact": false,
+          "scores_within_tolerance": true
+        }
+      }
+    },
+    "fusion": {
+      "arm": "duckdb_fts_qdrant_rrf",
+      "prefetch": 200,
+      "limit": 10,
+      "rrf_k": 2,
+      "test": {
+        "n_queries": 476,
+        "ndcg": 0.2405917891850613,
+        "recall": 0.2956282513005202,
+        "mrr": 0.3049853274643191
+      },
+      "legs": {
+        "duckdb_fts_aligned": {
+          "n_queries": 476,
+          "ndcg": 0.2405917891850613,
+          "recall": 0.2956282513005202,
+          "mrr": 0.3049853274643191
+        },
+        "ext_qdrant_text": {
+          "n_queries": 476,
+          "ndcg": 0.24061692245967686,
+          "recall": 0.2956282513005202,
+          "mrr": 0.3049853274643191
+        }
+      },
+      "edge_cases": {
+        "cases": [
+          {
+            "name": "both legs empty",
+            "query": "zzzznotatermzzzz",
+            "rows": 0,
+            "fts_hits": 0,
+            "qdrant_hits": 0
+          }
+        ],
+        "note": "No natural query with only one empty leg was found because the aligned tokenizers agree. Both-empty is measured here; the one-empty cases are unit-tested only, including a synthetic Qdrant-empty leg. The fixture's q_absent was not run through the extension arm.",
+        "passes": true
+      },
+      "note": "This fuses one DuckDB FTS leg with one Qdrant text leg in one SQL statement. It is not Qdrant server-side RRF or DBSF."
+    },
+    "overhead": {
+      "queries": 476,
+      "warmup": 10,
+      "repeats": 3,
+      "limit": 10,
+      "payload": "full payload through REST and extension",
+      "elapsed_seconds": 158.41349840000112,
+      "single_query": [
+        {
+          "path": "python_rest",
+          "arm": "text",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 5.071399999906134,
+          "p95_ms": 18.885609999415458,
+          "min_ms": 2.7295999989291886,
+          "max_ms": 36.37680000065302,
+          "measurement": "end_to_end"
+        },
+        {
+          "path": "rust_grpc_sql",
+          "arm": "text",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 44.06564999953844,
+          "p95_ms": 47.989515000062966,
+          "min_ms": 42.92650000024878,
+          "max_ms": 51.66089999875112,
+          "measurement": "end_to_end"
+        },
+        {
+          "path": "python_rest",
+          "arm": "dense",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 4.418649999934132,
+          "p95_ms": 21.503414999915528,
+          "min_ms": 3.303299999970477,
+          "max_ms": 33.49510000043665,
+          "measurement": "end_to_end"
+        },
+        {
+          "path": "rust_grpc_sql",
+          "arm": "dense",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 47.23645000012766,
+          "p95_ms": 52.06231000074694,
+          "min_ms": 43.36150000017369,
+          "max_ms": 71.94780000099854,
+          "measurement": "end_to_end"
+        },
+        {
+          "path": "python_grpc",
+          "arm": "text",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 2.340300000469142,
+          "p95_ms": 4.690845000095576,
+          "min_ms": 1.3862000014341902,
+          "max_ms": 10.08209999963583,
+          "measurement": "end_to_end"
+        },
+        {
+          "path": "python_grpc",
+          "arm": "dense",
+          "queries": 476,
+          "samples": 1428,
+          "p50_ms": 2.820800000336021,
+          "p95_ms": 5.715379999583092,
+          "min_ms": 1.7969000000448432,
+          "max_ms": 17.375900000843103,
+          "measurement": "end_to_end"
+        }
+      ]
+    },
+    "batch": {
+      "status": "ok",
+      "note": "One qdrant_batch call per mode for the whole test set. The serial total is the same rows through the single-query path, not a latency comparison. Text rows match after the score/doc_id tie-break; 3 queries differ only in server tie order.",
+      "text": {
+        "queries": 476,
+        "calls": 1,
+        "rows": 4760,
+        "total_ms": 203.7849999996979,
+        "per_query_ms": 0.428119747898525,
+        "single_query_serial_ms": 21173.675200005164,
+        "matches_single": true,
+        "server_evidence": {
+          "protocol": "grpc",
+          "match": "/qdrant.Points/QueryBatch",
+          "before": 6,
+          "after": 7,
+          "delta": 1
+        }
+      },
+      "dense": {
+        "queries": 476,
+        "calls": 1,
+        "rows": 4760,
+        "total_ms": 182.84590000075696,
+        "per_query_ms": 0.38413004201839696,
+        "single_query_serial_ms": 21413.489899983688,
+        "matches_single": true,
+        "server_evidence": {
+          "protocol": "grpc",
+          "match": "/qdrant.Points/QueryBatch",
+          "before": 7,
+          "after": 8,
+          "delta": 1
+        }
+      }
+    },
+    "features": [
+      {
+        "area": "Setup",
+        "extension": "qdrant_collections and qdrant_collection_info read only",
+        "rest": "create collection, payload indexes, aliases",
+        "status": "gap: setup stays Python/REST"
+      },
+      {
+        "area": "Writes",
+        "extension": "thin qdrant_upsert and qdrant_upsert_one, writes disabled by default",
+        "rest": "point delete, payload update, bulk loader",
+        "status": "gap: no delete or payload update"
+      },
+      {
+        "area": "Reads",
+        "extension": "query, text, hybrid, hybrid_text, recommend, discover, context, scroll, raw_query, typed scan",
+        "rest": "facet, group_by, formula/boost, MMR, vectors out",
+        "status": "gap: facet, group, formula, MMR and vectors-out absent"
+      },
+      {
+        "area": "Query params",
+        "extension": "hnsw_ef and filter/filter_sql on query surfaces; raw query whitelist is narrow",
+        "rest": "full REST query body including formula, MMR and lookup_from",
+        "status": "partial: hnsw_ef matched; formula/MMR absent"
+      },
+      {
+        "area": "Batch",
+        "extension": "qdrant_batch: many queries, one query_batch RPC, per-query limit capped at 128",
+        "rest": "batch search; this bench does not cap a query at 128",
+        "status": "partial: a per-query limit above 128 is an extension error"
+      },
+      {
+        "area": "Snapshot",
+        "extension": "absent",
+        "rest": "snapshot create, list, restore",
+        "status": "gap: REST only"
+      }
+    ]
   },
   "score_scale": {
     "duckdb_fts_aligned_vs_qdrant_text": {
@@ -1562,7 +2323,7 @@
     "Dense vectors come from a local CPU model. A different embedding model changes the dense and fusion rows.",
     "The Qdrant `word` tokenizer is approximated in Python for the diff. Qdrant does not expose its index terms.",
     "Fusion parameters were selected on the dev split and reported on the test split. Single arms were not tuned.",
-    "No concurrency, no quantization, and no pgvector arm in this run. The tenant probe uses a synthetic keyword assignment, not a customer workload."
+    "The core quality arms are sequential; concurrency, transport baselines, filtered hybrid and write load are separate extras. No quantization or pgvector arm is in this run. The tenant and filtered category probes use synthetic keyword assignments, not customer workloads."
   ],
   "report_path": "results/fiqa-report.md",
   "scaling": {
@@ -2255,6 +3016,363 @@
       "cold_storage": "Not measured. Local disk latency is microseconds. The 2 ms storage latency behind the release claim cannot be reproduced honestly on this machine, so a local cold-cache speedup would mislead.",
       "shard_transfer": "Not measured. A single node has no peer. The published 1.6x to 3.8x is at 0.2 ms to 5 ms RTT, and a loopback replicate does not enter that regime.",
       "turbo_codec": "Not measured. The upload probe measures the full synchronous request path, not the codec. The 2x SIMD claim is a single-vector microbenchmark; this repo did not run a Rust codec bench, so it neither confirms nor refutes it."
+    }
+  },
+  "filtered": {
+    "collection": "hybrid_lake_fiqa_filtered",
+    "filter": {
+      "field": "category",
+      "value": "general",
+      "documents": 31360,
+      "fraction": 0.5440854991498664,
+      "positive_qrels": 402,
+      "positive_qrels_total": 1706,
+      "positive_qrel_coverage": 0.23563892145369286
+    },
+    "prefetch": 200,
+    "limit": 10,
+    "fusion_query": {
+      "rrf": {
+        "k": 5,
+        "weights": [
+          2,
+          1
+        ]
+      }
+    },
+    "build": {
+      "collection": "hybrid_lake_fiqa_filtered",
+      "kind": "qdrant_filtered_hybrid",
+      "points": 57638,
+      "build_seconds": 68.68436339999971,
+      "create_seconds": 0.06758350000018254,
+      "index_seconds": 0.06553469999926165,
+      "upsert_seconds": 36.53339950000009,
+      "green_seconds": 30.405430599999818,
+      "indexed_seconds": 0.0029071999997540843,
+      "bytes_total": 218527232,
+      "bytes_per_point": 3791.3743016759777,
+      "bytes_source": "snapshot",
+      "text_profile": "aligned",
+      "dense_model": "sentence-transformers/all-MiniLM-L6-v2",
+      "dim": 384,
+      "hnsw_m": 16,
+      "segments": 2,
+      "sparse_options": {
+        "filter": {
+          "must": [
+            {
+              "key": "category",
+              "match": {
+                "value": "general"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "note": "The payload filter keeps category=general documents only. Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction. The taxonomy is deterministic, not a customer workload."
+  },
+  "transport": {
+    "generated_at": "2026-12-17T11:32:24.867973+00:00",
+    "machine": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "machine": "AMD64",
+      "cpu_count": 12,
+      "python": "3.12.14"
+    },
+    "python_client": {
+      "package": "qdrant-client",
+      "version": "1.20.1",
+      "grpc_port": 6338
+    },
+    "measurement": "end_to_end",
+    "warmup": 10,
+    "repeats": 3,
+    "limit": 10,
+    "note": "Single-query rows include request construction, client parsing, RPC and row materialization; no phase split is claimed. All three paths use the same collection, limit 10 and full payload.",
+    "single_query": [
+      {
+        "path": "python_rest",
+        "arm": "text",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 5.071399999906134,
+        "p95_ms": 18.885609999415458,
+        "min_ms": 2.7295999989291886,
+        "max_ms": 36.37680000065302,
+        "measurement": "end_to_end"
+      },
+      {
+        "path": "rust_grpc_sql",
+        "arm": "text",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 44.06564999953844,
+        "p95_ms": 47.989515000062966,
+        "min_ms": 42.92650000024878,
+        "max_ms": 51.66089999875112,
+        "measurement": "end_to_end"
+      },
+      {
+        "path": "python_rest",
+        "arm": "dense",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 4.418649999934132,
+        "p95_ms": 21.503414999915528,
+        "min_ms": 3.303299999970477,
+        "max_ms": 33.49510000043665,
+        "measurement": "end_to_end"
+      },
+      {
+        "path": "rust_grpc_sql",
+        "arm": "dense",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 47.23645000012766,
+        "p95_ms": 52.06231000074694,
+        "min_ms": 43.36150000017369,
+        "max_ms": 71.94780000099854,
+        "measurement": "end_to_end"
+      },
+      {
+        "path": "python_grpc",
+        "arm": "text",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 2.340300000469142,
+        "p95_ms": 4.690845000095576,
+        "min_ms": 1.3862000014341902,
+        "max_ms": 10.08209999963583,
+        "measurement": "end_to_end"
+      },
+      {
+        "path": "python_grpc",
+        "arm": "dense",
+        "queries": 476,
+        "samples": 1428,
+        "p50_ms": 2.820800000336021,
+        "p95_ms": 5.715379999583092,
+        "min_ms": 1.7969000000448432,
+        "max_ms": 17.375900000843103,
+        "measurement": "end_to_end"
+      }
+    ],
+    "batch": {
+      "queries": 476,
+      "limit": 10,
+      "text": {
+        "python_rest": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 190.27900000037334,
+          "per_query_ms": 0.3997457983201121,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "rest",
+            "match": "/points/query/batch",
+            "before": 3,
+            "after": 4,
+            "delta": 1
+          }
+        },
+        "python_grpc": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 593.3593000008841,
+          "per_query_ms": 1.2465531512623615,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "grpc",
+            "match": "/qdrant.Points/QueryBatch",
+            "before": 8,
+            "after": 9,
+            "delta": 1
+          }
+        },
+        "rust_grpc_sql": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 203.7849999996979,
+          "per_query_ms": 0.428119747898525,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "grpc",
+            "match": "/qdrant.Points/QueryBatch",
+            "before": 6,
+            "after": 7,
+            "delta": 1
+          }
+        }
+      },
+      "dense": {
+        "python_rest": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 333.2209000000148,
+          "per_query_ms": 0.7000439075630563,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "rest",
+            "match": "/points/query/batch",
+            "before": 4,
+            "after": 5,
+            "delta": 1
+          }
+        },
+        "python_grpc": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 499.10410000120464,
+          "per_query_ms": 1.0485380252126149,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "grpc",
+            "match": "/qdrant.Points/QueryBatch",
+            "before": 9,
+            "after": 10,
+            "delta": 1
+          }
+        },
+        "rust_grpc_sql": {
+          "queries": 476,
+          "rows": 4760,
+          "calls": 1,
+          "total_ms": 182.84590000075696,
+          "per_query_ms": 0.38413004201839696,
+          "matches_single": true,
+          "server_evidence": {
+            "protocol": "grpc",
+            "match": "/qdrant.Points/QueryBatch",
+            "before": 7,
+            "after": 8,
+            "delta": 1
+          }
+        }
+      }
+    },
+    "concurrency": {
+      "client": "qdrant-client 1.20.1 REST",
+      "mix": "1/3 text BM25, 1/3 dense hnsw_ef=128, 1/3 dense+text RRF prefetch 200",
+      "queries_per_client": 30,
+      "measurement": "end_to_end",
+      "rows": [
+        {
+          "clients": 1,
+          "requests": 30,
+          "requests_per_client": 30,
+          "elapsed_seconds": 0.6064642000001186,
+          "qps": 49.46705840178882,
+          "p50_ms": 14.18880000073841,
+          "p95_ms": 52.160979999643956,
+          "p99_ms": 68.78952500073865,
+          "errors": 0
+        },
+        {
+          "clients": 4,
+          "requests": 120,
+          "requests_per_client": 30,
+          "elapsed_seconds": 0.3852891999995336,
+          "qps": 311.4543568834664,
+          "p50_ms": 9.455200000047626,
+          "p95_ms": 18.651134999709026,
+          "p99_ms": 29.08252299919696,
+          "errors": 0
+        },
+        {
+          "clients": 16,
+          "requests": 480,
+          "requests_per_client": 30,
+          "elapsed_seconds": 1.4193147999994835,
+          "qps": 338.19135825271087,
+          "p50_ms": 38.08654999920691,
+          "p95_ms": 67.23761999946872,
+          "p99_ms": 88.85079200041213,
+          "errors": 0
+        }
+      ]
+    },
+    "write_load": {
+      "collection": "hybrid_lake_write_load",
+      "dataset": "first FiQA documents with cached MiniLM vectors",
+      "points": 10000,
+      "dim": 384,
+      "batch_size": 256,
+      "create_seconds": 0.06525040000087756,
+      "initial_seconds": 5.334968699999081,
+      "initial_points": 10000,
+      "final_points": 10000,
+      "initial_bytes_total": 37162496,
+      "final_bytes_total": 41103872,
+      "bytes_per_point_after": 4110.3872,
+      "memory_before": {
+        "active_bytes": 709758976,
+        "allocated_bytes": 675763696,
+        "metadata_bytes": 66467904,
+        "resident_bytes": 879218688,
+        "retained_bytes": 1020956672
+      },
+      "memory_initial": {
+        "active_bytes": 704057344,
+        "allocated_bytes": 669388496,
+        "metadata_bytes": 66508736,
+        "resident_bytes": 903344128,
+        "retained_bytes": 996872192
+      },
+      "memory_after": {
+        "active_bytes": 688680960,
+        "allocated_bytes": 657155184,
+        "metadata_bytes": 65762624,
+        "resident_bytes": 842268672,
+        "retained_bytes": 1064849408
+      },
+      "memory_resident_delta_bytes": -36950016,
+      "phases": [
+        {
+          "phase": "initial_upsert",
+          "points": 10000,
+          "seconds": 4.448673700000654,
+          "green_seconds": 0.8174813999994512,
+          "indexed_seconds": 0.003530500000124448,
+          "memory_resident_bytes": 903344128,
+          "bytes_total": 37162496
+        },
+        {
+          "phase": "update_existing",
+          "points": 1000,
+          "seconds": 0.629958199999237,
+          "green_seconds": 0.8061008000004222,
+          "indexed_seconds": 0.0,
+          "memory_resident_bytes": 860033024,
+          "bytes_total": 39156736
+        },
+        {
+          "phase": "delete",
+          "points": 1000,
+          "seconds": 0.024781199999779346,
+          "green_seconds": 0.006977900000492809,
+          "indexed_seconds": 0.0,
+          "memory_resident_bytes": 861425664,
+          "bytes_total": 39156736
+        },
+        {
+          "phase": "reinsert_new_ids",
+          "points": 1000,
+          "seconds": 0.6273639999999432,
+          "green_seconds": 1.3047680999989097,
+          "indexed_seconds": 0.002917199999501463,
+          "memory_resident_bytes": 842268672,
+          "bytes_total": 41103872
+        }
+      ],
+      "collection_removed": true,
+      "note": "Synthetic maintenance on a 10k-point FiQA-vector collection. Times are synchronous REST client calls; green/indexed are wait times. Memory is the Qdrant server process telemetry snapshot, not Docker stats."
     }
   }
 }
