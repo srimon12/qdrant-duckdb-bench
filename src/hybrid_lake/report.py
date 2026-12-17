@@ -88,8 +88,10 @@ def render(payload: dict) -> str:
             ),
             "",
             f"This run was regenerated on {meta['machine']['platform']} / "
-            f"{meta['machine']['machine']} / {meta['machine']['cpu_count']} CPUs. "
-            "It is not comparable with the previous macOS arm64 / 8 CPU report.",
+            f"{meta['machine']['machine']} / {meta['machine']['cpu_count']} CPUs with "
+            f"DuckDB {meta['versions']['duckdb_python']} and Qdrant "
+            f"{meta['versions']['qdrant']}. Compare only with runs on the same "
+            "machine and versions.",
             "",
             "The fixture pipeline is still the smoke test. `make bench` runs it. It is not a leaderboard and its nDCG is not quoted here.",
             "",
@@ -163,7 +165,7 @@ def render(payload: dict) -> str:
     if probes:
         lines.extend(
             [
-                "## Qdrant 1.20.1 build paths",
+                "## Qdrant build-path probes",
                 "",
                 _qdrant_probes_note(probes),
                 "",
@@ -582,17 +584,23 @@ def _qdrant_probes_note(probes: dict) -> str:
             ),
         ]
         if on and off:
-            lines.append(
-                f"The graph build was {_median(off) / _median(on):.2f}x faster with PiPNN. "
-                "The log names the method, and the flag is visible in telemetry. "
-                "Recall is low in absolute terms because the vectors are random Gaussian; "
-                "treat it as a relative graph-quality check."
-            )
+            if (pipnn.get("flags") or {}).get("pipnn_on"):
+                lines.append(
+                    f"The graph build was {_median(off) / _median(on):.2f}x faster with PiPNN. "
+                    "The log names the method, and the flag is visible in telemetry. "
+                    "Recall is low in absolute terms because the vectors are random Gaussian; "
+                    "treat it as a relative graph-quality check."
+                )
+            else:
+                lines.append(
+                    "PiPNN was not enabled on the on-server in this run, so both "
+                    "builds use HNSW and no PiPNN speedup is claimed."
+                )
         text.append("\n\n".join(lines))
     turbo = results.get("turbo")
     if turbo:
         rows = []
-        for version in ("1.20.1", "1.20.0"):
+        for version in _versions(turbo["rows"]):
             for datatype in ("float32", "turbo16", "turbo8"):
                 found = [
                     row
@@ -685,6 +693,15 @@ def _qdrant_probes_note(probes: dict) -> str:
     return "\n\n".join(text)
 
 
+def _versions(rows: list[dict]) -> list[str]:
+    found: list[str] = []
+    for row in rows:
+        version = row.get("version")
+        if version and version not in found:
+            found.append(version)
+    return found
+
+
 def _median(values: list[float]) -> float:
     ordered = sorted(values)
     middle = len(ordered) // 2
@@ -713,17 +730,19 @@ def _exact_recall_note(exact_recall: dict) -> str:
 def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> str:
     status = extension.get("status")
     versions = extension.get("versions") or {}
-    header = [
-        f"Status: `{status}`.",
-        f"Extension binary: `{versions.get('path')}`.",
-        f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}` "
-        "(CI-only commit after the binary build). "
-        f"Binary build: `{versions.get('build_commit') or 'unknown'}` "
-        "(FIELD4 `extension_version` from `duckdb_extensions()`). "
-        f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
-        f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
-        f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
-    ]
+    header = [f"Status: `{status}`."]
+    if versions:
+        header.extend(
+            [
+                f"Extension binary: `{versions.get('path')}`.",
+                f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}`. "
+                f"Binary build: `{versions.get('build_commit') or 'unknown'}` "
+                "(FIELD4 `extension_version` from `duckdb_extensions()`). "
+                f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
+                f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
+                f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
+            ]
+        )
     if status != "ok":
         reason = extension.get("reason") or "No transport rows."
         return "\n\n".join(header + [reason, "No parity, overhead, or fusion claim is made."])

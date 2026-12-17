@@ -1,11 +1,14 @@
 # Extension arm: plan
 
-Status: implemented on branch `feat/extension-arm`. The measured tables are in
-`results/fiqa-report.md` under **Extension transport**; the fixture remains the
-smoke test. `qdrant_batch` and `qdrant_hybrid_text` were present in the tested
-build, so the batch table is measured, not a follow-up. The single-query arms,
-cross-engine fusion, overhead, feature gaps, and the exact-kNN baseline are
-generated from `results/fiqa/run.json`.
+Status: implemented on branch `feat/extension-arm`; the 2026-11-19 tables were
+measured on DuckDB 2.0.0 and Qdrant 1.20.2 with binary build `ae173be`. The
+current 2026-12-17 run uses DuckDB 2.0.1 and Qdrant 1.20.4 and marks the
+**Extension transport** section `skipped` pending a binary rebuilt for DuckDB
+2.0.1. The fixture remains the smoke test. `qdrant_batch` and
+`qdrant_hybrid_text` were present in the tested 2.0.0 build, so the historical
+batch table was measured, not a follow-up. The single-query arms, cross-engine
+fusion, overhead, feature gaps, and the exact-kNN baseline are generated from
+`results/fiqa/run.json` when the extension arm runs.
 
 The bench stays a separate artifact. This adds an extension transport arm and
 one new judged ranker; it does not rewrite the existing tables.
@@ -34,7 +37,7 @@ is a bug.
 
 ## Fix before adding rows
 
-These drifts are visible to a reviewer and must be resolved first:
+These items were resolved before the 2026-11-19 extension run; the current pins are DuckDB 2.0.1 and Qdrant 1.20.4. The checklist is kept as historical context:
 
 1. `duckdb_hybrid_rrf` uses `1/(1+rank)` (RRF k=1) but is labeled k=2. Either
    change the formula to `1/(k+rank)` with k=2 or rename the arm and config.
@@ -51,7 +54,7 @@ These drifts are visible to a reviewer and must be resolved first:
 
 ## Setup
 
-- Pin Qdrant `v1.20.2` in Compose; keep a `1.20.1` sidecar only for deltas.
+- Pin Qdrant `v1.20.4` in Compose; keep a `1.20.0` sidecar only for deltas and two `1.20.4` PiPNN on/off sidecars for the release probe.
 - Publish gRPC `6334` beside REST `6335`.
 - Add `QDRANT_EXTENSION` (path to the built `.duckdb_extension`) and
   `QDRANT_GRPC_URL` (`http://127.0.0.1:6334`) to the Makefile/env.
@@ -163,9 +166,9 @@ the bench.
 ## Sources
 
 - Bench results: `results/fiqa-report.md`, `results/fiqa/scaling.md`,
-  `results/fiqa/tenants.md`, `results/fiqa/qdrant-1.20.1.md`.
+  `results/fiqa/tenants.md`, `results/fiqa/qdrant-1.20.4.md`.
 - Bench decisions: `docs/decisions.md`, `docs/prd.md`, `docs/roadmap.md`.
-- Qdrant 1.20.2: https://github.com/qdrant/qdrant/releases/tag/v1.20.2
+- Qdrant 1.20.4: https://github.com/qdrant/qdrant/releases/tag/v1.20.4
 - Qdrant batch search:
   https://qdrant.tech/documentation/concepts/search/#batch-search
 - Qdrant BM25 on payload index:

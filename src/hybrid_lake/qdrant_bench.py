@@ -1,8 +1,8 @@
-"""Qdrant 1.20.1 build-path and batch probes.
+"""Qdrant 1.20 build-path and batch probes.
 
 These probes answer release claims, not the FiQA table. Each one has a
-baseline: PiPNN on against PiPNN off on the same 1.20.1 image, Turbo
-encoding on 1.20.1 against 1.20.0, and a shared filter on 1.20.1 against
+baseline: PiPNN on against PiPNN off on the same 1.20.4 image, Turbo
+encoding on 1.20.4 against 1.20.0, and a shared filter on 1.20.4 against
 1.20.0.
 """
 
@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from hybrid_lake.duck_arm import ROOT
-from hybrid_lake.meta import machine, utc_now
+from hybrid_lake.meta import machine, utc_now, versions, versions_match
 from hybrid_lake.qdrant_arm import QdrantError, QdrantStore
 from hybrid_lake.report import write_report
 from hybrid_lake.scoring import percentile
@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qdrant", default="http://127.0.0.1:6335")
     parser.add_argument("--qdrant-1200", default="http://127.0.0.1:6336")
+    parser.add_argument("--qdrant-pipnn", default="http://127.0.0.1:6339")
     parser.add_argument("--qdrant-nopipnn", default="http://127.0.0.1:6337")
     parser.add_argument("--only", choices=["pipnn", "turbo", "shared"], default=None)
     args = parser.parse_args(argv)
@@ -51,6 +52,7 @@ def main(argv: list[str] | None = None) -> None:
         qdrant_url=args.qdrant,
         qdrant_1200=args.qdrant_1200,
         qdrant_nopipnn=args.qdrant_nopipnn,
+        qdrant_pipnn=args.qdrant_pipnn,
         only=args.only,
     )
 
@@ -59,15 +61,24 @@ def run(
     qdrant_url: str,
     qdrant_1200: str,
     qdrant_nopipnn: str,
+    qdrant_pipnn: str | None = None,
     only: str | None = None,
 ) -> dict:
     previous: dict = {}
-    existing = RESULTS / "qdrant-1.20.1.json"
+    main_store = QdrantStore(qdrant_url)
+    if not main_store.ready():
+        raise SystemExit(f"Qdrant is not ready at {qdrant_url}")
+    qdrant_version = main_store.version()
+    version_facts = versions(qdrant_version, main_store.commit())
+    existing = RESULTS / "qdrant-1.20.4.json"
     if only and existing.exists():
-        previous = json.loads(existing.read_text()).get("results", {})
+        on_disk = json.loads(existing.read_text())
+        if on_disk.get("versions") == version_facts:
+            previous = on_disk.get("results", {})
     payload = {
         "generated_at": utc_now(),
         "machine": machine(),
+        "versions": version_facts,
         "results": previous,
         "skipped": {
             "cold_storage": (
@@ -89,15 +100,15 @@ def run(
         },
     }
     if only in (None, "pipnn"):
-        payload["results"]["pipnn"] = _pipnn(qdrant_url, qdrant_nopipnn)
+        payload["results"]["pipnn"] = _pipnn(qdrant_pipnn or qdrant_url, qdrant_nopipnn)
     if only in (None, "turbo"):
         payload["results"]["turbo"] = _turbo(qdrant_url, qdrant_1200)
     if only in (None, "shared"):
         payload["results"]["shared"] = _shared(qdrant_url, qdrant_1200)
 
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "qdrant-1.20.1.json").write_text(json.dumps(payload, indent=2) + "\n")
-    path = RESULTS / "qdrant-1.20.1.md"
+    (RESULTS / "qdrant-1.20.4.json").write_text(json.dumps(payload, indent=2) + "\n")
+    path = RESULTS / "qdrant-1.20.4.md"
     path.write_text(_markdown(payload))
     _publish(payload)
     print(path)
@@ -113,10 +124,10 @@ def _pipnn(url_on: str, url_off: str) -> dict:
     rows = []
     flags = {}
     for label, url, container in (
-        ("pipnn_on", url_on, "hybrid-lake-qdrant"),
-        ("pipnn_off", url_off, "qdrant-1-20-1-nopipnn"),
+        ("pipnn_on", url_on, "hybrid-lake-qdrant-pipnn"),
+        ("pipnn_off", url_off, "hybrid-lake-qdrant-nopipnn"),
     ):
-        store = _store(url, "1.20.1")
+        store = _store(url, "1.20.4")
         flags[label] = _runtime_flag(store)
         for run_index in range(1, PIPNN_RUNS + 1):
             collection = f"bench_pipnn_{label}_{run_index}"
@@ -185,7 +196,7 @@ def _turbo(url_1201: str, url_1200: str) -> dict:
     rows = []
     references: dict[str, list[dict]] = {}
     for version, url, container in (
-        ("1.20.1", url_1201, "hybrid-lake-qdrant"),
+        ("1.20.4", url_1201, "hybrid-lake-qdrant"),
         ("1.20.0", url_1200, "hybrid-lake-qdrant-1200"),
     ):
         store = _store(url, version)
@@ -242,7 +253,7 @@ def _turbo(url_1201: str, url_1200: str) -> dict:
 def _shared(url_1201: str, url_1200: str) -> dict:
     rows = []
     for version, url, container in (
-        ("1.20.1", url_1201, "hybrid-lake-qdrant"),
+        ("1.20.4", url_1201, "hybrid-lake-qdrant"),
         ("1.20.0", url_1200, "hybrid-lake-qdrant-1200"),
     ):
         store = _store(url, version)
@@ -549,7 +560,7 @@ def _batch_filter(store: QdrantStore, collection: str, name: str) -> dict:
 
 def _markdown(payload: dict) -> str:
     lines = [
-        "# Qdrant 1.20.1 build and batch probes",
+        "# Qdrant build and batch probes",
         "",
         "Same machine. Synthetic vectors. These answer release claims, not the FiQA table.",
         "",
@@ -581,11 +592,20 @@ def _markdown(payload: dict) -> str:
         if on and off:
             on_median = _median([row["graph_seconds"] for row in on])
             off_median = _median([row["graph_seconds"] for row in off])
+            if (pipnn.get("flags") or {}).get("pipnn_on"):
+                ratio_line = (
+                    f"Median graph build: PiPNN {on_median:.2f} s, HNSW "
+                    f"{off_median:.2f} s, ratio {off_median / on_median:.2f}x."
+                )
+            else:
+                ratio_line = (
+                    "PiPNN was not enabled on the on-server in this run, so the "
+                    "graph build is HNSW for both and no PiPNN speedup is claimed."
+                )
             lines.extend(
                 [
                     "",
-                    f"Median graph build: PiPNN {on_median:.2f} s, HNSW {off_median:.2f} s, "
-                    f"ratio {off_median / on_median:.2f}x.",
+                    ratio_line,
                     "",
                     "Recall is low in absolute terms because the vectors are random Gaussian. "
                     "Use it as a relative graph-quality check, not as a retrieval-quality result.",
@@ -619,7 +639,7 @@ def _markdown(payload: dict) -> str:
             )
         lines.append("")
         for datatype in ("turbo16", "turbo8"):
-            for version in ("1.20.1", "1.20.0"):
+            for version in _versions(turbo["rows"]):
                 values = [
                     row["upload_us_per_vector"]
                     for row in turbo["rows"]
@@ -685,9 +705,20 @@ def _publish(probes: dict) -> None:
     if not path.exists():
         return
     payload = json.loads(path.read_text())
+    if not versions_match(payload, probes):
+        return
     payload["qdrant_probes"] = probes
     path.write_text(json.dumps(payload, indent=2) + "\n")
     write_report(payload, ROOT / "results" / "fiqa-report.md")
+
+
+def _versions(rows: list[dict]) -> list[str]:
+    found: list[str] = []
+    for row in rows:
+        version = row.get("version")
+        if version and version not in found:
+            found.append(version)
+    return found
 
 
 def _median(values: list[float]) -> float:

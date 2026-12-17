@@ -34,12 +34,12 @@ from hybrid_lake.duck_arm import (
     write_rankings,
 )
 from hybrid_lake.meta import (
-    cli_version,
     duckdb_version,
     machine,
-    qdrant_image,
     repo_path,
     utc_now,
+    versions,
+    versions_match,
 )
 from hybrid_lake.profile import COLLECTIONS, DENSE, FUSION, TEXT_PROFILES
 from hybrid_lake.qdrant_arm import QdrantStore
@@ -287,13 +287,7 @@ def run(
             "corpus": corpus_name,
             "generated_at": utc_now(),
             "machine": machine(),
-            "versions": {
-                "duckdb_python": duckdb_version(),
-                "duckdb_cli": cli_version(),
-                "qdrant": qdrant_version,
-                "qdrant_commit": store.commit(),
-                "qdrant_image": qdrant_image(),
-            },
+            "versions": versions(qdrant_version, store.commit()),
             "counts": corpus_meta,
             "dense": {
                 "model": DENSE["model"],
@@ -322,11 +316,13 @@ def run(
     for key, filename in (
         ("scaling", "scaling.json"),
         ("tenants", "tenants.json"),
-        ("qdrant_probes", "qdrant-1.20.1.json"),
+        ("qdrant_probes", "qdrant-1.20.4.json"),
     ):
         path = RESULTS / filename
         if path.exists():
-            payload[key] = json.loads(path.read_text())
+            sidecar = json.loads(path.read_text())
+            if versions_match(payload, sidecar):
+                payload[key] = sidecar
     payload["report_path"] = repo_path(_write_report(payload))
     (RESULTS / "run.json").write_text(json.dumps(payload, indent=2) + "\n")
     _log(f"wrote {payload['report_path']} in {payload['timing']['total_seconds']:.1f}s")

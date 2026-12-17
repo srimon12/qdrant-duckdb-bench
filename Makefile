@@ -6,6 +6,7 @@ endif
 QDRANT_URL ?= http://127.0.0.1:6335
 QDRANT_COMPARE_URL ?= http://127.0.0.1:6336
 QDRANT_GRPC_URL ?= http://127.0.0.1:6338
+QDRANT_PIPNN_URL ?= http://127.0.0.1:6339
 QDRANT_EXTENSION ?= ../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension
 QDRANT_EXTENSION_REPO ?= ../duckdb-qdrant-extension
 
@@ -60,7 +61,8 @@ tenants: data/fiqa/docs.jsonl
 	PYTHONPATH=src $(PYTHON) -m hybrid_lake.tenants --qdrant $(QDRANT_URL)
 
 qdrant-probes:
-	PYTHONPATH=src $(PYTHON) -m hybrid_lake.qdrant_bench --qdrant $(QDRANT_URL) --qdrant-1200 $(QDRANT_COMPARE_URL) --qdrant-nopipnn http://127.0.0.1:6337
+	PYTHONPATH=src $(PYTHON) -m hybrid_lake.qdrant_bench --qdrant $(QDRANT_URL) --qdrant-1200 $(QDRANT_COMPARE_URL) --qdrant-pipnn $(QDRANT_PIPNN_URL) --qdrant-nopipnn http://127.0.0.1:6337 --only pipnn
+	PYTHONPATH=src $(PYTHON) -m hybrid_lake.qdrant_bench --qdrant $(QDRANT_URL) --qdrant-1200 $(QDRANT_COMPARE_URL) --qdrant-pipnn $(QDRANT_PIPNN_URL) --qdrant-nopipnn http://127.0.0.1:6337 --only turbo
 
 verify:
 	PYTHONPATH=src $(PYTHON) scripts/verify_results.py

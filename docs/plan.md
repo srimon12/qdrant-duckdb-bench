@@ -125,7 +125,7 @@ The order is the Qdrant tuning guide, not a preference:
 
 `k` and weights are selected on dev only. A weight pair is only valid for the `k` it was measured with.
 
-## DuckDB VSS and Qdrant 1.20.1 probes
+## DuckDB VSS and Qdrant 1.20.4 probes
 
 `duckdb_vss.py` adds two arms. `duckdb_vss` builds a DuckDB HNSW index on the MiniLM vector and queries with `array_cosine_distance` and a literal `LIMIT`. `duckdb_hybrid_rrf` runs the aligned FTS leg and the VSS leg in one SQL query, fuses them with RRF `k=2` (`1/(2 + rank)`), and returns ranking rows. The same 476 test queries and qrels judge both.
 
@@ -133,9 +133,9 @@ The order is the Qdrant tuning guide, not a preference:
 
 `exact.py` computes exact cosine top-10 over the same MiniLM vectors for a sample of test queries and reports the dense arms' recall against it. That number bounds graph approximation; it is not a relevance result.
 
-`qdrant_bench.py` answers release claims, not FiQA quality. `--only pipnn` uses 100k x 768 synthetic vectors, one 100k-vector graph build, a high indexing threshold during upload, then a low threshold to force a fresh graph. The 1.20.1 no-PiPNN container on 6337 is the baseline. `--only turbo` uses 20k x 1536 with no HNSW build and compares `turbo16`/`turbo8` on 1.20.1 and 1.20.0. `--only shared` was stopped; the 30k x 6-vector, 1000-result shape is too expensive for this laptop demo.
+`qdrant_bench.py` answers release claims, not FiQA quality. `--only pipnn` uses 100k x 768 synthetic vectors, one 100k-vector graph build, a high indexing threshold during upload, then a low threshold to force a fresh graph. PiPNN is disabled by default in Qdrant 1.20.4, so the probe compares a 1.20.4 on-sidecar with the flag explicitly true on 6339 against a 1.20.4 off-sidecar on 6337. `--only turbo` uses 20k x 1536 with no HNSW build and compares `turbo16`/`turbo8` on 1.20.4 and 1.20.0. `--only shared` was stopped; the 30k x 6-vector, 1000-result shape is too expensive for this laptop demo.
 
-`make compare-up` starts the 1.20.0 sidecar and the 1.20.1 no-PiPNN sidecar. `make qdrant-probes` runs the probes and writes `results/fiqa/qdrant-1.20.1.json`, which the main report loads.
+`make compare-up` starts the 1.20.0 sidecar, the 1.20.4 PiPNN-on sidecar and the 1.20.4 PiPNN-off sidecar. `make qdrant-probes` runs the PiPNN and Turbo probes separately (`--only pipnn`, then `--only turbo`) and writes `results/fiqa/qdrant-1.20.4.json`, which the main report loads. Scaling, tenants and probes record the same version block as the main run and are attached only when those versions match.
 
 ## Tenant probe
 
