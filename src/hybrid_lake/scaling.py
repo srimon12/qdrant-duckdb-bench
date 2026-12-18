@@ -17,7 +17,7 @@ from hybrid_lake.duck_arm import (
     connect,
     search_fts,
 )
-from hybrid_lake.meta import machine, utc_now
+from hybrid_lake.meta import machine, utc_now, versions, versions_match
 from hybrid_lake.profile import COLLECTIONS, TEXT_PROFILES
 from hybrid_lake.qdrant_arm import QdrantError, QdrantStore
 from hybrid_lake.report import write_report
@@ -44,7 +44,7 @@ def run(qdrant_url: str) -> dict:
     store = QdrantStore(qdrant_url)
     if not store.ready():
         raise SystemExit(f"Qdrant is not ready at {qdrant_url}. Run `make up` and retry.")
-    store.version()
+    qdrant_version = store.version()
     previous = _previous_builds()
 
     rows = []
@@ -57,6 +57,7 @@ def run(qdrant_url: str) -> dict:
     payload = {
         "generated_at": utc_now(),
         "machine": machine(),
+        "versions": versions(qdrant_version, store.commit()),
         "queries": len(pairs),
         "sizes": SIZES,
         "rows": rows,
@@ -75,6 +76,8 @@ def _publish(scaling: dict) -> None:
     if not path.exists():
         return
     payload = json.loads(path.read_text())
+    if not versions_match(payload, scaling):
+        return
     payload["scaling"] = scaling
     path.write_text(json.dumps(payload, indent=2) + "\n")
     write_report(payload, ROOT / "results" / "fiqa-report.md")

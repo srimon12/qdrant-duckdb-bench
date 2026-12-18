@@ -88,8 +88,10 @@ def render(payload: dict) -> str:
             ),
             "",
             f"This run was regenerated on {meta['machine']['platform']} / "
-            f"{meta['machine']['machine']} / {meta['machine']['cpu_count']} CPUs. "
-            "It is not comparable with the previous macOS arm64 / 8 CPU report.",
+            f"{meta['machine']['machine']} / {meta['machine']['cpu_count']} CPUs with "
+            f"DuckDB {meta['versions']['duckdb_python']} and Qdrant "
+            f"{meta['versions']['qdrant']}. Compare only with runs on the same "
+            "machine and versions.",
             "",
             "The fixture pipeline is still the smoke test. `make bench` runs it. It is not a leaderboard and its nDCG is not quoted here.",
             "",
@@ -163,7 +165,7 @@ def render(payload: dict) -> str:
     if probes:
         lines.extend(
             [
-                "## Qdrant 1.20.1 build paths",
+                "## Qdrant build-path probes",
                 "",
                 _qdrant_probes_note(probes),
                 "",
@@ -184,8 +186,29 @@ def render(payload: dict) -> str:
                 "## Extension transport",
                 "",
                 _extension_note(
-                    payload["extension"], arms, payload.get("exact_recall")
+                    payload["extension"],
+                    arms,
+                    payload.get("exact_recall"),
+                    has_transport=bool(payload.get("transport")),
                 ),
+                "",
+            ]
+        )
+    if payload.get("filtered"):
+        lines.extend(
+            [
+                "## Filtered hybrid arm",
+                "",
+                _filtered_note(payload["filtered"], arms),
+                "",
+            ]
+        )
+    if payload.get("transport"):
+        lines.extend(
+            [
+                "## Transport baselines, batch, concurrency, and write load",
+                "",
+                _transport_note(payload["transport"]),
                 "",
             ]
         )
@@ -582,17 +605,23 @@ def _qdrant_probes_note(probes: dict) -> str:
             ),
         ]
         if on and off:
-            lines.append(
-                f"The graph build was {_median(off) / _median(on):.2f}x faster with PiPNN. "
-                "The log names the method, and the flag is visible in telemetry. "
-                "Recall is low in absolute terms because the vectors are random Gaussian; "
-                "treat it as a relative graph-quality check."
-            )
+            if (pipnn.get("flags") or {}).get("pipnn_on"):
+                lines.append(
+                    f"The graph build was {_median(off) / _median(on):.2f}x faster with PiPNN. "
+                    "The log names the method, and the flag is visible in telemetry. "
+                    "Recall is low in absolute terms because the vectors are random Gaussian; "
+                    "treat it as a relative graph-quality check."
+                )
+            else:
+                lines.append(
+                    "PiPNN was not enabled on the on-server in this run, so both "
+                    "builds use HNSW and no PiPNN speedup is claimed."
+                )
         text.append("\n\n".join(lines))
     turbo = results.get("turbo")
     if turbo:
         rows = []
-        for version in ("1.20.1", "1.20.0"):
+        for version in _versions(turbo["rows"]):
             for datatype in ("float32", "turbo16", "turbo8"):
                 found = [
                     row
@@ -685,6 +714,15 @@ def _qdrant_probes_note(probes: dict) -> str:
     return "\n\n".join(text)
 
 
+def _versions(rows: list[dict]) -> list[str]:
+    found: list[str] = []
+    for row in rows:
+        version = row.get("version")
+        if version and version not in found:
+            found.append(version)
+    return found
+
+
 def _median(values: list[float]) -> float:
     ordered = sorted(values)
     middle = len(ordered) // 2
@@ -710,20 +748,28 @@ def _exact_recall_note(exact_recall: dict) -> str:
     )
 
 
-def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> str:
+def _extension_note(
+    extension: dict,
+    arms: dict,
+    exact_recall: dict | None,
+    *,
+    has_transport: bool = False,
+) -> str:
     status = extension.get("status")
     versions = extension.get("versions") or {}
-    header = [
-        f"Status: `{status}`.",
-        f"Extension binary: `{versions.get('path')}`.",
-        f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}` "
-        "(CI-only commit after the binary build). "
-        f"Binary build: `{versions.get('build_commit') or 'unknown'}` "
-        "(FIELD4 `extension_version` from `duckdb_extensions()`). "
-        f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
-        f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
-        f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
-    ]
+    header = [f"Status: `{status}`."]
+    if versions:
+        header.extend(
+            [
+                f"Extension binary: `{versions.get('path')}`.",
+                f"Extension repo HEAD at run: `{versions.get('repo_head') or 'unknown'}`. "
+                f"Binary build: `{versions.get('build_commit') or 'unknown'}` "
+                "(FIELD4 `extension_version` from `duckdb_extensions()`). "
+                f"Binary SHA-256: `{(versions.get('sha256') or 'unknown')[:16]}`. "
+                f"gRPC: `{versions.get('grpc_url') or 'n/a'}`. "
+                f"DuckDB: `{versions.get('duckdb') or 'n/a'}`.",
+            ]
+        )
     if status != "ok":
         reason = extension.get("reason") or "No transport rows."
         return "\n\n".join(header + [reason, "No parity, overhead, or fusion claim is made."])
@@ -854,15 +900,27 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
         "",
         f"{_int(overhead.get('warmup'))} warmup queries, then "
         f"{_int(overhead.get('repeats'))} repeats. The numbers are end to end: "
-        "bind, RPC, and row materialization. Python REST is `urllib`; the SQL path "
-        "is the Rust gRPC client inside the extension. Python gRPC was not run, so "
-        "the protocol, client, and SQL costs are not separated; the gap is per call.",
-        "",
-        _table(
-            ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max"],
-            overhead_rows,
+        "request construction, RPC, parsing, and row materialization. Python REST "
+        "is `urllib`, Python native gRPC is `qdrant-client`, and the SQL path is "
+        "the Rust gRPC client inside the extension. "
+        + (
+            "The single table is in the Transport baselines section below; it is not "
+            "repeated here. No phase split is claimed."
+            if has_transport
+            else "No phase split is claimed."
         ),
         "",
+        *(
+            []
+            if has_transport
+            else [
+                _table(
+                    ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max"],
+                    overhead_rows,
+                ),
+                "",
+            ]
+        ),
         "### Batch",
         "",
         "\n".join(batch_text),
@@ -926,16 +984,244 @@ def _extension_note(extension: dict, arms: dict, exact_recall: dict | None) -> s
     return "\n".join(text)
 
 
+def _filtered_note(filtered: dict, arms: dict) -> str:
+    info = filtered.get("filter") or {}
+    rows = []
+    for arm_name, label in (
+        ("qdrant_filtered_dense", "Filtered dense, MiniLM"),
+        ("qdrant_filtered_text", "Filtered text BM25"),
+        ("qdrant_filtered_hybrid", "Filtered dense + text, RRF"),
+    ):
+        row = arms.get((arm_name, "test"))
+        if row is None:
+            continue
+        rows.append(
+            [
+                label,
+                _num(row["ndcg"]),
+                _num(row["recall"]),
+                _num(row["mrr"]),
+                _ms(row["p50_ms"]),
+                _ms(row["p95_ms"]),
+            ]
+        )
+    unfiltered = arms.get(("qdrant_hybrid_selected", "test"))
+    collection_points = filtered.get("collection_points") or (filtered.get("build") or {}).get("points")
+    parts = [
+        "Payload filter: `"
+        + str(info.get("field"))
+        + " = "
+        + str(info.get("value"))
+        + "` keeps "
+        + _int(info.get("documents"))
+        + " documents ("
+        + _pct(info.get("fraction"))
+        + " of FiQA). The collection indexes all "
+        + _int(collection_points)
+        + " points and applies the payload filter at query time; it is not a filtered-size collection. "
+        "Positive qrel coverage: test split "
+        + _int(info.get("positive_qrels_test"))
+        + " / "
+        + _int(info.get("positive_qrels_total_test"))
+        + " ("
+        + _pct(info.get("positive_qrel_coverage_test"))
+        + "); all qrels "
+        + _int(info.get("positive_qrels_all"))
+        + " / "
+        + _int(info.get("positive_qrels_total_all"))
+        + " ("
+        + _pct(info.get("positive_qrel_coverage_all"))
+        + "). Quality is judged against the full FiQA qrels, so filtered-out positives count as misses by construction.",
+        "",
+        _table(
+            ["Arm", "nDCG@10", "Recall@10", "MRR@10", "p50", "p95"],
+            rows,
+        ),
+        "",
+        "The filtered fusion uses the selected query shape: "
+        + json.dumps(filtered.get("fusion_query"), sort_keys=True)
+        + ", prefetch "
+        + _int(filtered.get("prefetch"))
+        + " per leg, top "
+        + _int(filtered.get("limit"))
+        + ".",
+    ]
+    if unfiltered:
+        parts.append(
+            "Unfiltered selected fusion reference: nDCG@10 "
+            + _num(unfiltered.get("ndcg"))
+            + ", recall@10 "
+            + _num(unfiltered.get("recall"))
+            + ", p50 "
+            + _ms(unfiltered.get("p50_ms"))
+            + ", p95 "
+            + _ms(unfiltered.get("p95_ms"))
+            + "."
+        )
+    parts.append(filtered.get("note") or "")
+    return "\n\n".join(part for part in parts if part)
+
+
+def _transport_note(transport: dict) -> str:
+    client = transport.get("python_client") or {}
+    single = transport.get("single_query") or []
+    single_rows = [
+        [
+            row.get("path", ""),
+            row.get("arm", ""),
+            _int(row.get("queries")),
+            _int(row.get("samples")),
+            _ms(row.get("p50_ms")),
+            _ms(row.get("p95_ms")),
+            _ms(row.get("min_ms")),
+            _ms(row.get("max_ms")),
+            row.get("measurement", "end_to_end"),
+        ]
+        for row in single
+    ]
+    text = [
+        f"Python native client: `{client.get('package')}=={client.get('version')}` over gRPC port "
+        f"`{client.get('grpc_port')}`. The Python REST row is the existing `urllib` baseline. "
+        "All single-query rows are end-to-end (request construction, RPC, parsing and row "
+        "materialization); no phase split is claimed. All three paths use the same collection, "
+        "limit 10 and full payload.",
+        "",
+        "### Single-query transport",
+        "",
+        _table(
+            ["Path", "Arm", "Queries", "Samples", "p50", "p95", "Min", "Max", "Measurement"],
+            single_rows,
+        ),
+    ]
+    batch = transport.get("batch") or {}
+    batch_rows = []
+    for mode in ("text", "dense"):
+        for path in ("python_rest", "python_grpc", "rust_grpc_sql"):
+            found = (batch.get(mode) or {}).get(path)
+            if not found:
+                continue
+            evidence = found.get("server_evidence") or {}
+            batch_rows.append(
+                [
+                    mode,
+                    path,
+                    _int(found.get("queries")),
+                    _int(found.get("calls")),
+                    _ms(found.get("total_ms")),
+                    _ms(found.get("per_query_ms")),
+                    "yes" if found.get("matches_single") else "no",
+                    _int(evidence.get("delta")),
+                ]
+            )
+    text.extend(
+        [
+            "",
+            "### Batch transport",
+            "",
+            f"One batch request per mode for all {_int(batch.get('queries'))} test queries, "
+            f"limit {_int(batch.get('limit'))}. Server calls is the delta in Qdrant "
+            "`/telemetry` request counts across the call (REST `/points/query/batch` or gRPC "
+            "`/qdrant.Points/QueryBatch`), not a client-written field.",
+            "",
+            _table(
+                ["Mode", "Path", "Queries", "Calls", "Total", "Per query", "Same rows", "Server calls"],
+                batch_rows,
+            ),
+        ]
+    )
+    concurrency = transport.get("concurrency") or {}
+    conc_rows = [
+        [
+            _int(row.get("clients")),
+            _int(row.get("requests")),
+            f"{row.get('elapsed_seconds', 0.0):.2f} s",
+            f"{row.get('qps', 0.0):.2f}",
+            _ms(row.get("p50_ms")),
+            _ms(row.get("p95_ms")),
+            _ms(row.get("p99_ms")),
+            _int(row.get("errors")),
+        ]
+        for row in (concurrency.get("rows") or [])
+    ]
+    text.extend(
+        [
+            "",
+            "### Concurrency",
+            "",
+            f"Fixed query mix: {concurrency.get('mix')}. Client: {concurrency.get('client')}. "
+            f"{_int(concurrency.get('queries_per_client'))} requests per client, end-to-end.",
+            "",
+            _table(
+                ["Clients", "Requests", "Elapsed", "QPS", "p50", "p95", "p99", "Errors"],
+                conc_rows,
+            ),
+        ]
+    )
+    writes = transport.get("write_load") or {}
+    baseline = writes.get("memory_resident_baseline_bytes")
+    if baseline is None:
+        baseline = (writes.get("memory_before") or {}).get("resident_bytes")
+    initial_delta = writes.get("memory_resident_initial_delta_bytes")
+    end_delta = writes.get("memory_resident_delta_bytes")
+    write_rows = []
+    for phase in writes.get("phases") or []:
+        delta = phase.get("memory_resident_delta_bytes")
+        if delta is None and baseline is not None:
+            delta = (phase.get("memory_resident_bytes") or 0) - baseline
+        write_rows.append(
+            [
+                phase.get("phase", ""),
+                _int(phase.get("points")),
+                f"{phase.get('seconds', 0.0):.2f} s",
+                f"{phase.get('green_seconds', 0.0):.2f} s",
+                f"{phase.get('indexed_seconds', 0.0):.2f} s",
+                _signed_bytes(delta),
+                _bytes(phase.get("bytes_total")),
+            ]
+        )
+    text.extend(
+        [
+            "",
+            "### Write-load maintenance",
+            "",
+            f"Dataset: {writes.get('dataset')}, {_int(writes.get('points'))} points, "
+            f"{_int(writes.get('dim'))}d, batch size {_int(writes.get('batch_size'))}. "
+            f"Points before/after: {_int(writes.get('initial_points'))} / "
+            f"{_int(writes.get('final_points'))}. Memory baseline is "
+            f"{_bytes(baseline)} shared Qdrant server process RSS; the initial index "
+            f"delta is {_signed_bytes(initial_delta)} and the end delta is "
+            f"{_signed_bytes(end_delta)}. This process hosts all FiQA collections, "
+            "so the RSS numbers are shared-process deltas, not isolated write-load memory.",
+            "",
+            _table(
+                [
+                    "Phase",
+                    "Points",
+                    "Seconds",
+                    "Green",
+                    "Indexed",
+                    "RSS delta vs baseline",
+                    "Collection bytes",
+                ],
+                write_rows,
+            ),
+            "",
+            str(writes.get("note") or ""),
+        ]
+    )
+    return "\n\n".join(text)
+
+
 def _dense_ef_note(dense_parity: dict) -> str:
-    found = dense_parity.get("vs_ef128") or {}
+    found = dense_parity.get("vs_default") or dense_parity.get("vs_ef128") or {}
     if not found:
         return ""
     return (
-        f"The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension has no "
-        f"`hnsw_ef` argument, so the dense parity row above uses the server default. "
-        f"Against `qdrant_dense` at `hnsw_ef=128`, {found.get('n_id_mismatches')} of "
-        f"{found.get('queries')} queries return a different top-10. That is a feature "
-        f"gap in the extension query surface, not a transport mismatch."
+        f"The main `qdrant_dense` arm uses `hnsw_ef=128`. The extension parity row "
+        f"above also uses `hnsw_ef=128`, so the query shapes match. Against the "
+        f"server-default `hnsw_ef`, {found.get('n_id_mismatches')} of "
+        f"{found.get('queries')} queries return a different top-10. That is a query "
+        f"shape difference, not a transport mismatch."
     )
 
 
@@ -1030,6 +1316,13 @@ def _seconds(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:.1f} s"
+
+
+def _signed_bytes(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    sign = "+" if value >= 0 else "-"
+    return f"{sign}{_bytes(abs(value))}"
 
 
 def _bytes(value: float | None) -> str:

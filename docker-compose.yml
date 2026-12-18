@@ -1,6 +1,6 @@
 services:
   qdrant:
-    image: qdrant/qdrant:v1.20.2
+    image: qdrant/qdrant:v1.20.4
     container_name: hybrid-lake-qdrant
     environment:
       QDRANT__LOG_LEVEL: debug
@@ -20,9 +20,21 @@ services:
     volumes:
       - qdrant_1200_storage:/qdrant/storage
 
+  qdrant_pipnn:
+    image: qdrant/qdrant:v1.20.4
+    container_name: hybrid-lake-qdrant-pipnn
+    profiles: ["compare"]
+    environment:
+      QDRANT__FEATURE_FLAGS__PIPNN_GRAPH_BUILDING: "true"
+      QDRANT__LOG_LEVEL: debug
+    ports:
+      - "6339:6333"
+    volumes:
+      - qdrant_pipnn_storage:/qdrant/storage
+
   qdrant_nopipnn:
-    image: qdrant/qdrant:v1.20.1
-    container_name: qdrant-1-20-1-nopipnn
+    image: qdrant/qdrant:v1.20.4
+    container_name: hybrid-lake-qdrant-nopipnn
     profiles: ["compare"]
     environment:
       QDRANT__FEATURE_FLAGS__PIPNN_GRAPH_BUILDING: "false"
@@ -33,3 +45,4 @@ services:
 volumes:
   qdrant_storage:
   qdrant_1200_storage:
+  qdrant_pipnn_storage:

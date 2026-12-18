@@ -5,10 +5,13 @@ What the code follows, and what it deliberately does not copy.
 ## Releases
 
 - DuckDB 2.0.0 announcement, 2026-10-21. https://duckdb.org/2026/10/21/announcing-duckdb-200.html
+- DuckDB 2.0.1 bugfix release, 2026-11-20. https://github.com/duckdb/duckdb/releases/tag/v2.0.1 and https://duckdb.org/2026/11/20/announcing-duckdb-201.html
 - Qdrant 1.20 post, 2026-10-22. https://qdrant.tech/blog/qdrant-1.20.x/
+- Qdrant 1.20.3 release notes (sparse and BM25 scan speedups, filter improvements). https://github.com/qdrant/qdrant/releases/tag/v1.20.3
+- Qdrant 1.20.4 release notes (one bug fix). https://github.com/qdrant/qdrant/releases/tag/v1.20.4
 - Qdrant 1.20 press note. https://www.businesswire.com/news/home/20261022243967/en/Qdrant-1.20-Simplifies-Hybrid-Search-by-Ranking-Keywords-Directly-on-Stored-Text
 
-The image digest pulled on this machine: `sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2`. Server commit from `GET /`: `222b2e44ab1c3f17e8246396ead6558e45041df7`.
+The current main image is `qdrant/qdrant:v1.20.4`, digest `sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439`, server commit `f3b7a4fba9f7876d436d11018c106e1f2f14e926`. The historical 1.20.0 image digest was `sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2`, commit `222b2e44ab1c3f17e8246396ead6558e45041df7`; it is used only for Turbo version deltas. PiPNN's `pipnn_graph_building` feature flag is disabled by default since 1.20.2; the probe enables it explicitly.
 
 ## Qdrant behavior v1 implements
 
@@ -51,6 +54,7 @@ A Large submission needs reproducible code, not a feature tour, and it has to be
 - Per-tenant scoring statistics, the `params.idf.corpus` shape, the empty-corpus fallback, and the `is_tenant` index. https://qdrant.tech/documentation/manage-data/multitenancy/#per-tenant-scoring-statistics
 - The tenant probe assigns tenants with a keyword taxonomy. It is not a customer workload. The queries are global FiQA queries whose positive qrels fall in the tenant; the qrels are restricted to the tenant.
 - Qdrant 1.20.1 release notes, including PiPNN, cold payload filters, shared batch filters, shard transfer pipelining, and Turbo8/16 encoding. https://github.com/qdrant/qdrant/releases/tag/v1.20.1
+- Qdrant feature flags source for 1.20.4 (`pipnn_graph_building` default false): https://github.com/qdrant/qdrant/blob/v1.20.4/lib/common/common/src/flags.rs
 - PiPNN paper. https://arxiv.org/abs/2602.21247
 - TurboQuant datatypes, not quantization: `float32`, `float16`, `turbo16`, `turbo8`, `turbo4`. https://qdrant.tech/documentation/manage-data/vectors/#turboquant-datatypes
 - Memory tiers and cold storage. https://qdrant.tech/documentation/ops-configuration/memory-tiers/

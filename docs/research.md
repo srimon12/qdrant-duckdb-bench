@@ -1,5 +1,7 @@
 # Qdrant 1.20 x DuckDB 2.0: what to build
 
+> Historical brief from 2026-10-22. Current pinned versions and measured results are in `README.md` and `results/fiqa-report.md`.
+
 Copied from the duckdb-2-skills research session on 2026-10-22. This is the brief the v1 code was cut from. The product docs in this folder (`prd.md`, `plan.md`, `roadmap.md`, `handover.md`) supersede it where they disagree.
 
 Written 2026-10-22. Sources are the release posts, the Qdrant docs and skills registry, the Stars handbook, and the DuckDB 2.0 skills in this repo. Numbers below are theirs until a local run replaces them.

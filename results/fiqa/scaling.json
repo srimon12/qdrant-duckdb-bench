@@ -1,10 +1,21 @@
 {
-  "generated_at": "2026-11-18T19:56:24.280401+00:00",
+  "generated_at": "2026-12-17T10:06:17.850527+00:00",
   "machine": {
     "platform": "Windows-11-10.0.26300-SP0",
     "machine": "AMD64",
     "cpu_count": 12,
     "python": "3.12.14"
+  },
+  "versions": {
+    "duckdb_python": "2.0.1",
+    "duckdb_cli": "unavailable ([WinError 2] The system cannot find the file specified)",
+    "qdrant": "1.20.4",
+    "qdrant_commit": "f3b7a4fba9f7876d436d11018c106e1f2f14e926",
+    "qdrant_image": {
+      "container": "hybrid-lake-qdrant",
+      "image": "qdrant/qdrant:v1.20.4",
+      "digest": "qdrant/qdrant@sha256:82ffd84c4e2fff9634e7d2ef1e48c17f397585e0f96e6d90362b95c89d8e6439"
+    }
   },
   "queries": 100,
   "sizes": [
@@ -16,52 +27,52 @@
     {
       "docs": 10000,
       "duckdb": {
-        "build_seconds": 0.5480557000264525,
-        "p50_ms": 39.84695000690408,
-        "p95_ms": 51.022799985366866,
+        "build_seconds": 0.6291524999996909,
+        "p50_ms": 38.09095000042362,
+        "p95_ms": 46.72067000055904,
         "bytes_total": 11546624,
         "bytes_per_point": 1154.6624
       },
       "qdrant": {
-        "build_seconds": 1.6727734999731183,
-        "p50_ms": 3.635700006270781,
-        "p95_ms": 23.909230035496876,
-        "bytes_total": 24857600,
-        "bytes_per_point": 2485.76
+        "build_seconds": 1.678263899999365,
+        "p50_ms": 12.58929999994507,
+        "p95_ms": 16.437165000297682,
+        "bytes_total": 24749056,
+        "bytes_per_point": 2474.9056
       }
     },
     {
       "docs": 25000,
       "duckdb": {
-        "build_seconds": 1.352694800007157,
-        "p50_ms": 54.979899985482916,
-        "p95_ms": 71.48123500810469,
+        "build_seconds": 1.49596130000009,
+        "p50_ms": 54.81585000006817,
+        "p95_ms": 72.13352499970823,
         "bytes_total": 23080960,
         "bytes_per_point": 923.2384
       },
       "qdrant": {
-        "build_seconds": 3.799227600044105,
-        "p50_ms": 3.6498000263236463,
-        "p95_ms": 23.45927999995183,
-        "bytes_total": 61672448,
-        "bytes_per_point": 2466.89792
+        "build_seconds": 3.1679214999994656,
+        "p50_ms": 13.204299999870273,
+        "p95_ms": 16.872774999819736,
+        "bytes_total": 61597696,
+        "bytes_per_point": 2463.90784
       }
     },
     {
       "docs": 57638,
       "duckdb": {
-        "build_seconds": 2.6900444999919273,
-        "p50_ms": 86.67344998684712,
-        "p95_ms": 129.67364498472307,
-        "bytes_total": 107229184,
-        "bytes_per_point": 1860.3904368645685
+        "build_seconds": 4.876785200000086,
+        "p50_ms": 86.90010000009352,
+        "p95_ms": 141.96003000047313,
+        "bytes_total": 106704896,
+        "bytes_per_point": 1851.2942156216386
       },
       "qdrant": {
-        "build_seconds": 8.410527800035197,
-        "p50_ms": 3.585449972888455,
-        "p95_ms": 21.272585005499423,
-        "bytes_total": 142068224,
-        "bytes_per_point": 2464.8361150629794
+        "build_seconds": 9.39596690000053,
+        "p50_ms": 15.451650000159134,
+        "p95_ms": 16.804785000340416,
+        "bytes_total": 141993472,
+        "bytes_per_point": 2463.5391928935774
       }
     }
   ]

@@ -1,14 +1,23 @@
 # Extension arm: plan
 
-Status: implemented on branch `feat/extension-arm`. The measured tables are in
-`results/fiqa-report.md` under **Extension transport**; the fixture remains the
-smoke test. `qdrant_batch` and `qdrant_hybrid_text` were present in the tested
-build, so the batch table is measured, not a follow-up. The single-query arms,
-cross-engine fusion, overhead, feature gaps, and the exact-kNN baseline are
-generated from `results/fiqa/run.json`.
+Status: implemented and measured in the 2026-12-17 run with the committed
+release binary from extension arm commit `da7d88b` (DuckDB 2.0.1, Qdrant
+1.20.4, FIELD4 `da7d88b`, SHA-256
+`6932b5b04ea85a707f930ff4830839a73da13e9b9b22c137e65ea7686ece443f`). The
+earlier 2026-11-19 tables on DuckDB 2.0.0/Qdrant 1.20.2/binary `ae173be` are
+historical. The fixture remains the smoke test. `qdrant_batch` and
+`qdrant_hybrid_text` are present, so the batch table is measured. The
+single-query arms, cross-engine fusion, overhead, feature gaps, and the
+exact-kNN baseline are generated from `results/fiqa/run.json`. The native
+gRPC/REST baselines, filtered hybrid, concurrency and write-load probes are in
+the separate `Transport` and `Filtered hybrid` report sections and are run by
+`make extras-ext` when an explicit `QDRANT_EXTENSION` is supplied.
 
-The bench stays a separate artifact. This adds an extension transport arm and
-one new judged ranker; it does not rewrite the existing tables.
+The bench stays a separate artifact. This adds an optional extension transport
+arm and one new judged ranker; it does not rewrite the existing tables. The
+core benchmark is standalone and never requires this arm, its binary, a sibling
+checkout, or a gRPC port. `fiqa.py` lazy-imports `ext_arm` only when an explicit
+`--extension` argument is supplied; environment variables alone do not enable it.
 
 ## Why
 
@@ -16,9 +25,9 @@ The bench currently measures two rankers with Python + REST glue. The extension
 puts Qdrant retrieval inside DuckDB over gRPC. That changes three things worth
 measuring:
 
-1. **Parity** — does SQL return the same ranking rows as the REST arm?
-2. **Overhead** — what does the SQL bridge cost end to end?
-3. **A new ranker** — DuckDB FTS rank + Qdrant text rank fused in one SQL query.
+1. **Parity** - does SQL return the same ranking rows as the REST arm?
+2. **Overhead** - what does the SQL bridge cost end to end?
+3. **A new ranker** - DuckDB FTS rank + Qdrant text rank fused in one SQL query.
    The bench cannot express that arm today.
 
 Quality claims stay with the ranker. Transport does not change nDCG; any change
@@ -34,7 +43,7 @@ is a bug.
 
 ## Fix before adding rows
 
-These drifts are visible to a reviewer and must be resolved first:
+These items were resolved before the 2026-11-19 extension run; the current pins are DuckDB 2.0.1 and Qdrant 1.20.4. The checklist is kept as historical context:
 
 1. `duckdb_hybrid_rrf` uses `1/(1+rank)` (RRF k=1) but is labeled k=2. Either
    change the formula to `1/(k+rank)` with k=2 or rename the arm and config.
@@ -51,12 +60,11 @@ These drifts are visible to a reviewer and must be resolved first:
 
 ## Setup
 
-- Pin Qdrant `v1.20.2` in Compose; keep a `1.20.1` sidecar only for deltas.
+- Pin Qdrant `v1.20.4` in Compose; keep a `1.20.0` sidecar only for deltas and two `1.20.4` PiPNN on/off sidecars for the release probe.
 - Publish gRPC `6334` beside REST `6335`.
 - Add `QDRANT_EXTENSION` (path to the built `.duckdb_extension`) and
   `QDRANT_GRPC_URL` (`http://127.0.0.1:6334`) to the Makefile/env.
-- The extension repo is a sibling checkout:
-  `../duckdb-qdrant-extension/build/debug/extension/qdrant/qdrant.duckdb_extension`.
+- Pass a user-supplied binary path via `--extension` or `QDRANT_EXTENSION=... make fiqa-ext`; no sibling checkout is assumed.
 - DuckDB Python must load unsigned extensions:
   `duckdb.connect(config={"allow_unsigned_extensions": "true"})`.
 - Extension binary and DuckDB version must match; record both.
@@ -163,14 +171,14 @@ the bench.
 ## Sources
 
 - Bench results: `results/fiqa-report.md`, `results/fiqa/scaling.md`,
-  `results/fiqa/tenants.md`, `results/fiqa/qdrant-1.20.1.md`.
+  `results/fiqa/tenants.md`, `results/fiqa/qdrant-1.20.4.md`.
 - Bench decisions: `docs/decisions.md`, `docs/prd.md`, `docs/roadmap.md`.
-- Qdrant 1.20.2: https://github.com/qdrant/qdrant/releases/tag/v1.20.2
+- Qdrant 1.20.4: https://github.com/qdrant/qdrant/releases/tag/v1.20.4
 - Qdrant batch search:
   https://qdrant.tech/documentation/concepts/search/#batch-search
 - Qdrant BM25 on payload index:
   https://qdrant.tech/documentation/search/text-search/full-text-search/
-- Extension roadmap and demo: `../duckdb-qdrant-extension/docs/roadmap.md`.
+- The optional extension arm is documented in `docs/extension-arm.md` and `docs/reproduce.md`.
 - DuckDB VSS notes: `duckdb-2-skills/skills/duckdb-search/references/vss.md`.
 
 ## Open details

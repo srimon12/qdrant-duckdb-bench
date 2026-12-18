@@ -1,0 +1,49 @@
+name: benchmark-manual
+
+on:
+  workflow_dispatch:
+
+jobs:
+  fiqa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: docker compose up -d
+      - name: Wait for Qdrant
+        run: |
+          python - <<'PY'
+          import time, urllib.request
+          for _ in range(120):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:6335/readyz", timeout=2) as r:
+                      if r.status == 200:
+                          break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise SystemExit("Qdrant did not become ready")
+          PY
+      - run: make test
+      - run: make fiqa
+      - run: make scaling
+      - run: make tenants
+      - run: make compare-up
+      - run: make qdrant-probes
+      - run: make verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fiqa-results
+          path: results/fiqa-report.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fiqa-run-metadata
+          path: |
+            results/fiqa/run.json
+            results/fiqa/scaling.json
+            results/fiqa/tenants.json
+            results/fiqa/qdrant-1.20.4.json

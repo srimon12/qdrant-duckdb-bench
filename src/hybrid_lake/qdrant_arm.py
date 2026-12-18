@@ -235,6 +235,20 @@ class QdrantStore:
     def telemetry(self, details_level: int = 1) -> dict:
         return self._json("GET", f"/telemetry?details_level={details_level}", timeout=120)
 
+    def request_counts(self) -> dict:
+        body = self.telemetry(details_level=3)
+        return (body.get("result") or {}).get("requests") or {}
+
+    def delete_points(self, name: str, ids: list[int]) -> float:
+        started = time.perf_counter()
+        self._json(
+            "POST",
+            f"/collections/{name}/points/delete?wait=true",
+            {"points": ids},
+            timeout=300,
+        )
+        return time.perf_counter() - started
+
     def disk_bytes(self, name: str, container: str = "hybrid-lake-qdrant") -> int | None:
         path = f"/qdrant/storage/collections/{name}"
         try:
@@ -432,4 +446,29 @@ def fixture_profile_text() -> dict:
         "tokenizer": PROFILE["qdrant_tokenizer"],
         "lowercase": PROFILE["lowercase"],
         "ascii_folding": False,
+    }
+
+
+def request_delta(before: dict, after: dict, *, protocol: str, match: str) -> dict:
+    """Count server-reported requests in one endpoint family between snapshots."""
+    def total(snapshot: dict) -> int:
+        endpoints = (snapshot.get(protocol) or {}).get("responses") or {}
+        found = 0
+        for endpoint, statuses in endpoints.items():
+            if not endpoint.endswith(match):
+                continue
+            for status, value in (statuses or {}).items():
+                ok = (protocol == "grpc" and str(status) == "0") or (
+                    protocol != "grpc" and str(status).startswith("2")
+                )
+                if ok:
+                    found += int((value or {}).get("count") or 0)
+        return found
+
+    return {
+        "protocol": protocol,
+        "match": match,
+        "before": total(before),
+        "after": total(after),
+        "delta": total(after) - total(before),
     }
